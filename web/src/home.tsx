@@ -8,7 +8,7 @@ interface Orb { id: string; n: string; c: string; r: number; th: number; w: numb
 interface Pulse { a: string | null; b: string | null; t0: number; c: string }
 interface Ripple { x: number; y: number; t0: number }
 
-const STARS = 30000, DUST = 1100;
+const STARS = 34000, DUST = 1100;
 const COLS = ['#ffffff', '#ffffff', '#cfe6ff', '#7cc0ff', '#2d9cff', '#ffb3b5', '#ff5a5e', '#c0b6ff', '#8fe9ff'];
 /** Wave number and speed of the swell that rolls out from the core. */
 const WK = 11, WS = 1.3;
@@ -22,7 +22,7 @@ function seed(): { stars: Star[]; dust: [number, number, number, number][] } {
     const halo = rnd() < 0.11, r = halo ? 0.12 + rnd() * 1.3 : Math.pow(rnd(), 0.8) * 1.26;
     const th = halo ? rnd() * 6.283 : (i % 3) * 2.094 + r * 4.6 + gauss() * (0.26 + 0.3 * (1 - Math.min(1, r)));
     // An arm has breadth: its stars are scattered across it, wider farther out.
-    const rr = halo ? r : Math.max(0.02, r + gauss() * (0.05 + 0.11 * r));
+    const rr = halo ? r : Math.max(0.02, r + gauss() * (0.08 + 0.17 * r));
     stars.push({ r: rr, th, w: 0.05 / (0.22 + rr), z: gauss() * 0.06 * Math.max(0.1, 1 - rr), s: (halo ? 0.8 : 0.95) + rnd() * rnd() * (halo ? 2.2 : 2.7), c: (rnd() * COLS.length) | 0, a: 0.35 + rnd() * 0.65, tw: rnd() * 6.283, tf: 0.5 + rnd() * 2, big: i % 200 === 0 });
   }
   const dust: [number, number, number, number][] = [];
