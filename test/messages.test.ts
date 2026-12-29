@@ -10,7 +10,8 @@ import { TtlCache } from '../server/cache';
 import { createMessages, MessageError } from '../server/messages';
 import type { IssuePatch, RawRecord, Transport } from '../server/paperclip';
 import type { Relay } from '../server/relay';
-import { normalizeDraft, parseMessageMeta, sentComment } from '../server/shape';
+import { buildProfile } from '../server/profile';
+import { cardKindOf, configureShape, normalizeDraft, normalizeIssue, parseMessageMeta, sentComment } from '../server/shape';
 import { useProfile } from './setup-profile';
 
 beforeEach(useProfile);
@@ -62,10 +63,10 @@ describe('drafts and the record comment', () => {
 
 // ------------------------------------------------------------- send flow --
 
-function harness(opts: { status?: string; draft?: RawRecord | null; relayFails?: boolean; channel?: string; noRelay?: boolean; paperclipFails?: boolean; readOnly?: boolean } = {}) {
+function harness(opts: { status?: string; draft?: RawRecord | null; relayFails?: boolean; channel?: string; noRelay?: boolean; paperclipFails?: boolean; readOnly?: boolean; plan?: boolean } = {}) {
   const issue: RawRecord = {
     id: 'i1', identifier: 'ACME-900', title: 'Reply to Ski trip', status: opts.status ?? 'in_review',
-    description: opts.channel ? DESC.replace('whatsapp\n', `${opts.channel}\n`) : DESC, createdAt: '2026-10-27T19:00:00Z',
+    description: `${opts.plan ? 'Key: planner|plan|3\n\n' : ''}${opts.channel ? DESC.replace('whatsapp\n', `${opts.channel}\n`) : DESC}`, createdAt: '2026-10-27T19:00:00Z',
   };
   const log: string[] = [];
   const patches: IssuePatch[] = [];
@@ -148,6 +149,45 @@ describe('send', () => {
     const out = await m.send('i1', { kind: 'own', text: 'x' });
     expect(out).toMatchObject({ sent: true, id: 'MSG-1', paperclipError: 'PATCH failed' });
     expect(log[0]).toMatch(/^relay:/);
+  });
+});
+
+describe('a card of another kind that carries a thread', () => {
+  // A plan raised in a chat: a calendar card first, by its key, though it has
+  // the message lines too.
+  const plans = buildProfile({
+    messages: true,
+    kinds: [
+      { key: 'calendar', flow: 'calendar', match: [{ key: '\\|plan\\|' }, { assignee: '\\bplanner\\b' }] },
+      { key: 'reply', flow: 'reply', match: { message: true } },
+      { key: 'do', flow: 'task' },
+    ],
+  }, null);
+  const use = () => configureShape({ messages: true, briefsTitle: null, ignoreTitles: [], kinds: plans.kinds });
+  const issue = (description: string, assignee?: string) => normalizeIssue(
+    { id: 'i', identifier: 'ACME-1', title: 't', status: 'in_review', description, createdAt: '2026-10-27T19:00:00Z', ...(assignee ? { assigneeAgentId: 'a1' } : {}) },
+    assignee ? { a1: assignee } : {}, new Date('2026-10-27T20:00:00Z'),
+  );
+  it('takes the first kind any of whose rules match', () => {
+    use();
+    expect(cardKindOf(issue(`Key: planner|plan|3\n\n${DESC}`)).key).toBe('calendar');
+    expect(cardKindOf(issue('Nothing special', 'Planner')).key).toBe('calendar');
+    expect(cardKindOf(issue(DESC)).key).toBe('reply');
+    expect(cardKindOf(issue('Nothing special')).key).toBe('do');
+  });
+  it('sends to the thread and leaves the ticket open, with a record of what went', async () => {
+    use();
+    const { m, log, patches } = harness({ plan: true });
+    const out = await m.send('i1', { kind: 'own', text: 'in for Sunday' });
+    expect(out).toEqual({ sent: true, id: 'MSG-1' });
+    expect(log).toEqual(['relay:whatsapp:120363000000000000@g.us:in for Sunday', 'comment:Sent via crainframe (own reply):\n\n> in for Sunday']);
+    expect(patches).toEqual([]);
+  });
+  it('still closes a plain reply ticket under the same profile', async () => {
+    use();
+    const { m, patches } = harness();
+    await m.send('i1', { kind: 'own', text: 'ok' });
+    expect(patches[0].status).toBe('done');
   });
 });
 

@@ -31,6 +31,8 @@ export interface KindMatch {
   user?: boolean;
   /** Paperclip's originKind, e.g. "manual". */
   origin?: string;
+  /** Regex on the ticket's `Key:` line. */
+  key?: string;
 }
 
 interface KindRuleFile {
@@ -39,7 +41,8 @@ interface KindRuleFile {
   flow?: CardFlow;
   icon?: KindDef['icon'];
   tone?: string;
-  match?: KindMatch;
+  /** One rule, or several: the kind matches when any one of them does. */
+  match?: KindMatch | KindMatch[];
 }
 
 interface AgentRuleFile {
@@ -75,6 +78,7 @@ export interface KindSubject {
   title: string;
   labels: string[];
   origin: string | null;
+  key: string | null;
 }
 
 export interface KindRule extends KindDef {
@@ -137,31 +141,37 @@ const re = (src: string, what: string): RegExp => {
   try { return new RegExp(src, 'i'); } catch { throw new Error(`profile: ${what} is not a valid regular expression: ${src}`); }
 };
 
+function compileMatch(m: KindMatch, kind: string): (s: KindSubject) => boolean {
+  const statuses = m.status === undefined ? null : new Set(Array.isArray(m.status) ? m.status : [m.status]);
+  const assignee = m.assignee ? re(m.assignee, `kind ${kind} match.assignee`) : null;
+  const title = m.title ? re(m.title, `kind ${kind} match.title`) : null;
+  const label = m.label ? re(m.label, `kind ${kind} match.label`) : null;
+  const key = m.key ? re(m.key, `kind ${kind} match.key`) : null;
+  return (s) =>
+    (m.message === undefined || s.message === m.message)
+    && (!statuses || statuses.has(s.status))
+    && (!assignee || (s.assigneeName !== null && assignee.test(s.assigneeName)))
+    && (!title || title.test(s.title))
+    && (!label || s.labels.some((l) => label.test(l)))
+    && (m.user === undefined || s.assignedToUser === m.user)
+    && (m.origin === undefined || s.origin === m.origin)
+    && (!key || (s.key !== null && key.test(s.key)));
+}
+
 function compileKind(k: KindRuleFile, messages: boolean): KindRule {
   if (!k || typeof k.key !== 'string' || !/^[a-z][a-z0-9-]*$/.test(k.key)) throw new Error('profile: every kind needs a lowercase `key`');
   if (k.key === 'all' || k.key === 'stalled') throw new Error(`profile: kind key "${k.key}" is reserved`);
   const flow = k.flow ?? 'task';
   if (!FLOWS.has(flow)) throw new Error(`profile: kind ${k.key} has unknown flow "${String(k.flow)}" (reply, task, calendar)`);
   if (flow === 'reply' && !messages) throw new Error(`profile: kind ${k.key} uses the reply flow, which needs "messages": true`);
-  const m = k.match ?? {};
-  const statuses = m.status === undefined ? null : new Set(Array.isArray(m.status) ? m.status : [m.status]);
-  const assignee = m.assignee ? re(m.assignee, `kind ${k.key} match.assignee`) : null;
-  const title = m.title ? re(m.title, `kind ${k.key} match.title`) : null;
-  const label = m.label ? re(m.label, `kind ${k.key} match.label`) : null;
+  const tests = (Array.isArray(k.match) ? k.match : [k.match ?? {}]).map((m) => compileMatch(m, k.key));
   return {
     key: k.key,
     label: k.label ?? k.key[0].toUpperCase() + k.key.slice(1),
     flow,
     icon: k.icon && ICONS.has(k.icon) ? k.icon : FLOW_DEFAULT[flow].icon,
     tone: k.tone && COLOR_RE.test(k.tone) ? k.tone : FLOW_DEFAULT[flow].tone,
-    test: (s) =>
-      (m.message === undefined || s.message === m.message)
-      && (!statuses || statuses.has(s.status))
-      && (!assignee || (s.assigneeName !== null && assignee.test(s.assigneeName)))
-      && (!title || title.test(s.title))
-      && (!label || s.labels.some((l) => label.test(l)))
-      && (m.user === undefined || s.assignedToUser === m.user)
-      && (m.origin === undefined || s.origin === m.origin),
+    test: (s) => tests.some((t) => t(s)),
   };
 }
 

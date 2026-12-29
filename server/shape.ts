@@ -388,6 +388,11 @@ export function normalizeDraft(raw: RawRecord | null): ReplyDraft | null {
 const NO_REPLY_RE = /^\s*\[\s*no reply to send\b/i;
 
 /** Markdown blockquote of the exact text sent, for the record comment. */
+/** Whether sending on this ticket is the whole of it. A reply card is done
+ *  once the reply is out; any other kind of card that carries a thread (a
+ *  plan someone raised in a chat) still has its own action to take. */
+export const closesOnSend = (t: Task) => cardKindOf(t).flow === 'reply';
+
 export function sentComment(text: string, kind: 'draft' | 'own', revision?: number): string {
   const how = kind === 'draft' ? `draft rev ${revision}` : 'own reply';
   return `Sent via crainframe (${how}):\n\n${text.split(/\r?\n/).map((l) => `> ${l}`).join('\n')}`;
@@ -614,7 +619,7 @@ export function agentNodes(raw: RawRecord[], lookOf: LookOf = GENERIC_PROFILE().
  *  rule it meets, else the last one (the catch-all). */
 export function cardKindOf(t: Task): KindRule {
   const subject = {
-    message: t.message !== null, status: t.status, title: t.title, labels: t.labels, origin: t.origin,
+    message: t.message !== null, status: t.status, title: t.title, labels: t.labels, origin: t.origin, key: t.dedupeKey,
     assigneeName: t.assignee?.kind === 'agent' ? t.assignee.name : null, assignedToUser: t.assignee?.kind === 'user',
   };
   return rules.kinds.find((k) => k.test(subject)) ?? rules.kinds[rules.kinds.length - 1];
@@ -625,7 +630,7 @@ const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, s.lastI
 
 /** A line or two about a ticket, from the parts of its description that say the most. */
 export function previewOf(t: Task, max = 150): string {
-  if (t.message) {
+  if (t.message && cardKindOf(t).flow === 'reply') {
     const who = t.message.contact ? `${t.message.contact} · ` : '';
     return `${who}${CHANNEL_LABEL[t.message.channel]}`;
   }

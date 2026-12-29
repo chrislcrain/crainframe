@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AgentNode, Artifact, Board, Card, KindDef, LiveEvent } from '../../shared/types';
 import * as api from './api';
 import { ago, cardWhen, clock, endsOf, layoutChart, routePath } from './logic';
@@ -29,9 +29,22 @@ export function OrgChart({ agents, chiefId, current, running, onOpen }: {
   const ends = current ? endsOf(current, root) : { from: null, to: null };
   const route = ends.from && ends.to ? routePath(chart, ends.from, ends.to) : null;
   const byId = new Map(agents.map((a) => [a.id, a]));
+  // A wide roster is drawn smaller to fit the pane, down to a size that still
+  // reads; past that it scrolls.
+  const pane = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setRoom(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = room ? Math.max(0.62, Math.min(1, room / chart.width)) : 1;
   return (
-    <div style={{ overflowX: 'auto', padding: '10px 0' }}>
-      <div class="chart" style={{ width: chart.width, height: chart.height }}>
+    <div ref={pane} style={{ overflowX: 'auto', padding: '10px 0' }}>
+      <div style={{ width: chart.width * fit, height: chart.height * fit, margin: '0 auto' }}>
+      <div class="chart" style={{ width: chart.width, height: chart.height, margin: 0, transform: fit < 1 ? `scale(${fit})` : undefined, transformOrigin: '0 0' }}>
         <svg width={chart.width} height={chart.height} aria-hidden="true">
           <path class="lines" d={chart.lines} />
           {route && <path key={`g${current!.id}`} class="route glow" d={route} pathLength={1} />}
@@ -53,6 +66,7 @@ export function OrgChart({ agents, chiefId, current, running, onOpen }: {
             </button>
           );
         })}
+      </div>
       </div>
     </div>
   );

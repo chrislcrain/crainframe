@@ -81,6 +81,34 @@ function DismissStrip({ card, busy, onKeep, onDismiss }: { card: Card; busy: boo
   );
 }
 
+/** The live end of a message thread, as the relay reads it now. Opens at
+ *  its newest message. */
+function ThreadTail({ m, tall }: { m: MessageDetail; tall?: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [m.recent?.length]);
+  return (
+    <div class={`thread${tall ? ' tall' : ''}`} ref={box}>
+      {m.recent?.map((r, i) => (r.event
+        ? <Bubble key={i} who={ago(r.ts)} side="sys" text={r.text} />
+        : <Bubble key={i} who={r.fromMe ? 'You' : r.sender} side={r.fromMe ? 'me' : 'them'} text={r.text} when={ago(r.ts)}>
+            {r.attachments?.map((a) => (a.contentType.startsWith('image/')
+              ? <a key={a.id} href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt={a.name} style={{ maxWidth: 220, maxHeight: 200, borderRadius: 10 }} /></a>
+              : <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>))}
+          </Bubble>))}
+      {!m.recent && <p class="muted">The live thread is not available here{m.recentError ? `: ${m.recentError}` : '.'}{m.meta.link ? <> <a href={m.meta.link} target="_blank" rel="noreferrer">Open it where it lives.</a></> : null}</p>}
+    </div>
+  );
+}
+
+/** What a card that carries a message thread can say there: to whom, whether
+ *  a send would go out, what an agent suggests, and the send itself. */
+type Tell = {
+  who: string; channel: string; sendable: boolean; blocked: string | null;
+  /** The suggested text, unless the thread shows you already wrote. */
+  suggested: string;
+  send: (text: string) => Promise<void>;
+};
+
 type CardProps = { card: Card; board: Board; onClose: () => void; onChanged: () => void };
 
 /** A card, opened. Each kind has its own way to say yes. */
@@ -135,16 +163,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
       <Err error={loadError} />
       {m && tab === 'thread' && (
         <>
-          <div class="thread">
-            {m.recent?.map((r, i) => (r.event
-              ? <Bubble key={i} who={ago(r.ts)} side="sys" text={r.text} />
-              : <Bubble key={i} who={r.fromMe ? 'You' : r.sender} side={r.fromMe ? 'me' : 'them'} text={r.text} when={ago(r.ts)}>
-                  {r.attachments?.map((a) => (a.contentType.startsWith('image/')
-                    ? <a key={a.id} href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt={a.name} style={{ maxWidth: 220, maxHeight: 200, borderRadius: 10 }} /></a>
-                    : <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>))}
-                </Bubble>))}
-            {!m.recent && <p class="muted">The live thread is not available here{m.recentError ? `: ${m.recentError}` : '.'}{m.meta.link ? <> <a href={m.meta.link} target="_blank" rel="noreferrer">Open it where it lives.</a></> : null}</p>}
-          </div>
+          <ThreadTail m={m} />
           {draft ? (
             <div class="draft">
               <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>Suggested reply</b><span style={{ color: '#929aaa' }}>draft {draft.revision} · {ago(draft.updatedAt)}</span></div>
@@ -200,11 +219,23 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
 
 /** A pending card an agent put on the ticket: questions to answer, or a
  *  proposal to accept or decline. */
-function InteractionCard({ taskId, it, onDone, acceptLabel }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string }) {
+function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string; tell?: Tell | null }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const [why, setWhy] = useState('');
+  /** What to tell the thread on accepting: null until typed in, so a draft
+   *  that arrives late still fills the box. */
+  const [typed, setTyped] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState(false);
   const { busy, error, asked, act } = useAct();
+  const say = tell?.sendable ? (typed ?? tell.suggested).trim() : '';
+  /** The message first, then the yes: a send that fails accepts nothing. */
+  const sendAndAccept = () => act(async () => {
+    await tell!.send(say);
+    setTyped('');
+    setConfirm(false);
+    try { await api.accept(taskId, it.id); } catch (e) { throw new Error(`The message went out, but accepting failed: ${(e as Error).message}. Accept again; it will not send twice.`); }
+  }).then((ok) => { if (ok) onDone(); else setConfirm(false); });
   const questions = it.questions ?? [];
   const toggle = (qid: string, oid: string, multi: boolean) =>
     setPicked((s) => ({ ...s, [qid]: multi ? (s[qid]?.includes(oid) ? s[qid].filter((x) => x !== oid) : [...(s[qid] ?? []), oid]) : [oid] }));
@@ -235,11 +266,25 @@ function InteractionCard({ taskId, it, onDone, acceptLabel }: { taskId: string; 
         </div>
       ) : (
         <>
+          {tell && (
+            <label class="lab" style={{ marginTop: 10 }}>Tell {tell.who} on {tell.channel} when you accept (optional)
+              <textarea class="fld" rows={2} disabled={!tell.sendable} value={tell.sendable ? typed ?? tell.suggested : ''} onInput={(e) => { setTyped(e.currentTarget.value); setConfirm(false); }} placeholder={tell.sendable ? 'Count me in' : tell.blocked ?? 'Sending is not available here'} />
+            </label>
+          )}
           <label class="lab" style={{ marginTop: 10 }}>If you decline, why (optional)<input class="fld" value={why} onInput={(e) => setWhy(e.currentTarget.value)} placeholder="Wrong time" /></label>
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 12 }}>
-            <button class="sec" disabled={busy} onClick={() => act(() => api.reject(taskId, it.id, why.trim() || undefined)).then((ok) => ok && onDone())}>Decline</button>
-            <button class="btn" disabled={busy} onClick={() => act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone())}>{acceptLabel}</button>
-          </div>
+          {confirm ? (
+            <div class="strip">
+              <p>Send this to {tell!.who} on {tell!.channel}, then accept? It goes out from your account right away and cannot be taken back.</p>
+              <p class="block" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{say}</p>
+              <div class="acts"><button class="sec" onClick={() => setConfirm(false)}>Not yet</button><button class="btn" disabled={busy} onClick={() => void sendAndAccept()}>{busy ? 'Sending…' : 'Send and accept'}</button></div>
+            </div>
+          ) : (
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 12 }}>
+              <button class="sec" disabled={busy} onClick={() => act(() => api.reject(taskId, it.id, why.trim() || undefined)).then((ok) => ok && onDone())}>Decline</button>
+              {say && <button class="sec" disabled={busy} onClick={() => act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone())}>{acceptLabel}, no message</button>}
+              <button class="btn" disabled={busy} onClick={() => (say ? setConfirm(true) : void act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone()))}>{say ? `Accept and tell ${tell!.who}` : acceptLabel}</button>
+            </div>
+          )}
         </>
       )}
     </div>
@@ -250,7 +295,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel }: { taskId: string; 
  *  agent put on it at the moment it did. A card still waiting is drawn in
  *  place, ready to answer; one already settled is a line saying how it
  *  ended. The stream opens at its newest end. */
-function Timeline({ t, agentName, taskId, acceptLabel, onDone }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void }) {
+function Timeline({ t, agentName, taskId, acceptLabel, onDone, tell }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; tell?: Tell | null }) {
   const box = useRef<HTMLDivElement>(null);
   const items = useMemo(() => [
     ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null })),
@@ -265,7 +310,7 @@ function Timeline({ t, agentName, taskId, acceptLabel, onDone }: { t: TaskDetail
           {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
         </Bubble>
       ) : it!.status === 'pending' ? (
-        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} />
+        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} tell={tell} />
       ) : (
         <Bubble key={it!.id} who={`${it!.createdBy.name || agentName} · ${it!.title ?? 'a card'}`} side="sys" text={it!.resolution ?? it!.status} markdown when={ago(it!.resolvedAt ?? it!.createdAt)} />
       )))}
@@ -284,6 +329,25 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
   const { busy, error, asked, act } = useAct();
   const cal = card.flow === 'calendar';
+  // A card that also carries a message thread (a plan raised in a chat):
+  // the thread is read live, and a reply can go out from here.
+  const chat = card.channel !== null;
+  const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(card.id) : Promise.resolve(null)), `chat:${card.id}`, chat ? 8000 : 0);
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const who = card.contact ?? 'them', channel = CHANNEL[card.channel ?? ''] ?? 'Message';
+  const draft = m?.draft && !m.draft.noReply ? m.draft : null;
+  /** You wrote in the thread after this came up: nothing more is suggested. */
+  const replied = m?.recent?.some((r) => !r.event && r.fromMe && r.ts > card.createdAt) ?? false;
+  const sendText = async (text: string) => {
+    const usingDraft = draft !== null && text === draft.text;
+    const r = await api.sendMessage(card.id, { kind: usingDraft ? 'draft' : 'own', text, draftRevision: usingDraft ? draft.revision : undefined });
+    await Promise.all([reloadChat(), reload()]);
+    if (r.paperclipError) throw new Error(`Sent, but the ticket has no record of it: ${r.paperclipError}. Do not send again.`);
+  };
+  /** The newest thing said in the thread, for the closed panel's one line. */
+  const last = m?.recent?.filter((r) => !r.event && r.text).at(-1) ?? null;
+  const tell: Tell | null = m ? { who, channel, sendable: m.sendable, blocked: m.sendBlockedReason, suggested: replied ? '' : draft?.text ?? '', send: sendText } : null;
   const pending = t?.interactions.filter((i) => i.status === 'pending') ?? [];
   const steps = stepsOf(t?.sections.proposedAction);
   const done = () => { onChanged(); onClose(); };
@@ -328,7 +392,26 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             </>
           ) : t.description.trim() && <div class="block"><Markdown text={t.description} /></div>}
           </details>
-          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} />
+          {m && (
+            <details class="more chatbox" open={pending.length === 0}>
+              <summary>{who} · {channel}{replied ? ' · you have written since this came up' : last ? ` · ${last.fromMe ? 'You' : last.sender}: ${last.text.length > 60 ? `${last.text.slice(0, 60)}…` : last.text} · ${ago(last.ts)}` : ''}</summary>
+              <ThreadTail m={m} />
+              {draft && !replied && pending.length === 0 && <p class="block" style={{ marginTop: 8 }}><span class="ct">Suggested reply · draft {draft.revision}</span>{draft.text} <button class="chip" style={{ borderStyle: 'solid', marginLeft: 6 }} onClick={() => setReply(draft.text)}>Use and edit</button></p>}
+              <label class="lab" style={{ marginTop: 8 }}>Write to {who}
+                <textarea class="fld" rows={2} value={reply} disabled={!m.sendable} onInput={(e) => { setReply(e.currentTarget.value); setSending(false); }} placeholder={m.sendable ? `Message ${who} on ${channel}` : m.sendBlockedReason ?? ''} />
+              </label>
+              {sending ? (
+                <div class="strip">
+                  <p>Send this to {who} on {channel}? It goes out from your account right away and cannot be taken back. The ticket stays open.</p>
+                  <p class="block" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{reply.trim()}</p>
+                  <div class="acts"><button class="sec" onClick={() => setSending(false)}>Not yet</button><button class="btn" disabled={busy} onClick={() => void act(() => sendText(reply.trim())).then((ok) => { setSending(false); if (ok) setReply(''); })}>{busy ? 'Sending…' : 'Send now'}</button></div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}><button class="sec" disabled={!m.sendable || !reply.trim() || busy} onClick={() => setSending(true)}>Send to {who}<Icon name="right" /></button></div>
+              )}
+            </details>
+          )}
+          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} />
           <label class="lab" style={{ marginTop: 12 }}>Talk to {card.agent?.name ?? 'the agent'}
             <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Ask a question or say how it went. @ tags another agent.'} />
           </label>

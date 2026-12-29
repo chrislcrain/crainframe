@@ -76,7 +76,9 @@ its id.
 
 A kind's `match` may test `status` (one or a list), `assignee` (regex on the
 agent's name), `title` (regex), `label` (regex on label names; API reads
-only), `user` (assigned to a person), `origin`, and `message`. Its `flow` is
+only), `user` (assigned to a person), `origin`, `key` (regex on the ticket's
+`Key:` line), and `message`. A `match` may also be a list of such rules; the
+kind matches when any one does. Its `flow` is
 how the card is answered: `task` (answer the agent's ask, leave a note, tick
 it off), `calendar` (a task plus an .ics download of its deadline), or
 `reply` (see Messages). `icon` (`reply`, `needs`, `cal`, `doc`) and `tone`
@@ -93,6 +95,14 @@ only through the relay, only on a click in the browser: relay first, then one
 PATCH that closes the ticket with the sent text. A failed send writes nothing.
 Email is draft-only. Without the flag no ticket is read as a message and no
 relay is contacted.
+
+A ticket of another kind can carry the same lines: a plan someone raised in a
+group chat, say, that a profile makes a `calendar` card by listing that kind
+before the reply one. Its card shows the live thread beside the agent's
+proposal, a reply can go out from it, and accepting can send a line first
+("Accept and tell …": the message, then the yes, and nothing is accepted if
+the send fails). A send from such a card leaves a comment and the ticket
+stays open, because its own action still is.
 
 ## Run from source
 
