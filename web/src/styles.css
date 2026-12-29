@@ -210,3 +210,8 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .fd .fld{border-color:#ffffff14;background:#0000002b;transition:border-color .2s,box-shadow .2s}
 .fd .fld:focus{outline:none;border-color:color-mix(in srgb,var(--acc) 60%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent),0 0 26px color-mix(in srgb,var(--acc) 18%,transparent)}
 .steps li{border-color:transparent;background:#ffffff0a}
+.smooth.moving{overflow:clip;overflow-clip-margin:12px}
+.smooth{transition:height .38s cubic-bezier(.22,1,.36,1)}
+.smooth-in{animation:smoothin .42s cubic-bezier(.22,1,.36,1) both}
+@keyframes smoothin{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.smooth.moving{overflow:visible}}

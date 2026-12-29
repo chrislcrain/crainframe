@@ -5,7 +5,7 @@ import type {
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
 import { ago, cardWhen, CHANNEL, icsFor } from './logic';
-import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot } from './ui';
+import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
  *  saying where a tagged agent was asked when the write brought one in. */
@@ -161,6 +161,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
       </div>
       {!m && !loadError && <p class="skel">Reading the thread…</p>}
       <Err error={loadError} />
+      <Smooth k={tab}>
       {m && tab === 'thread' && (
         <>
           <ThreadTail m={m} />
@@ -191,6 +192,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
           </Files>
         </>
       )}
+      </Smooth>
       <AskedNote text={asked} />
       <Err error={error} />
       {confirm === 'send' && (
@@ -380,6 +382,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             {m && <button class="tab" role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>}
             <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{agentName}{t.comments.length ? ` · ${t.comments.length}` : ''}</button>
           </div>
+          <Smooth k={tab}>
           {tab === 'main' && (
             <>
           {steps.length > 0 && (
@@ -444,6 +447,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}><button class="sec" disabled={busy || (!note.trim() && !files.length)} onClick={() => void say()}>Send to {agentName}<Icon name="right" /></button></div>
             </>
           )}
+          </Smooth>
         </>
       )}
       <AskedNote text={asked} />

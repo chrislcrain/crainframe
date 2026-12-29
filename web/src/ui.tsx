@@ -1,5 +1,5 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { mentionChoices, mentionedAgents, mentionQuery, type Named } from '../../shared/mentions';
 import { colorOf, initialsOf, lookOf, rigOf, seedOf } from './logic';
 import { md } from './markdown';
@@ -209,5 +209,26 @@ export function MentionBox<T extends Named & { color?: string | null }>({ agents
       )}
       {tagged.length > 0 && <span class="mnote" role="status">Opens a ticket for {tagged.map((a) => a.name).join(', ')}.</span>}
     </span>
+  );
+}
+
+/** A region whose height follows its content smoothly; when `k` changes the
+ *  new content fades in (a tab's panel). */
+export function Smooth({ k, children }: { k: string; children: ComponentChildren }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState<number | null>(null);
+  // Clipped only while it moves, so a menu inside can hang past the edge at rest.
+  const [moving, setMoving] = useState(false);
+  useLayoutEffect(() => {
+    const el = inner.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setH((was) => { const now = el.offsetHeight; if (was !== null && was !== now) setMoving(true); return now; }));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div class={`smooth${moving ? ' moving' : ''}`} style={h === null ? undefined : { height: h }} onTransitionEnd={(e) => { if (e.target === e.currentTarget) setMoving(false); }}>
+      <div ref={inner} style={{ display: 'flow-root' }}><div class="smooth-in" key={k}>{children}</div></div>
+    </div>
   );
 }
