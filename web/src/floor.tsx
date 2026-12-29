@@ -1,0 +1,205 @@
+import { useMemo, useState } from 'preact/hooks';
+import type { AgentNode, Artifact, Board, Card, KindDef, LiveEvent } from '../../shared/types';
+import { ago, cardWhen, clock, endsOf, layoutChart, routePath } from './logic';
+import { Chip, Icon, Robot } from './ui';
+
+const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b' };
+/** A card's kind, as this instance defines it. */
+export const kindOf = (board: Pick<Board, 'kinds'>, c: Card): KindDef => board.kinds.find((k) => k.key === c.kind) ?? FALLBACK_KIND;
+
+/** What an agent's line under its name says: what it is doing in the event
+ *  on screen, that a run is going, or its Paperclip status. */
+function statusLine(a: AgentNode, current: LiveEvent | null, running: boolean): string {
+  if (current?.from.id === a.id) return current.to ? `to ${current.to.name}` : 'working';
+  if (current?.to?.id === a.id) return `from ${current.from.name}`;
+  if (running) return 'running';
+  return a.status === 'paused' ? 'paused' : a.status === 'error' ? 'error' : 'idle';
+}
+
+/** The org chart: every agent as its robot, on Paperclip's reporting lines.
+ *  The event on screen lights the way between its two agents and sends a
+ *  spark along it, from the one that acted to the one it acted on. */
+export function OrgChart({ agents, chiefId, current, running, onOpen }: {
+  agents: AgentNode[]; chiefId: string | null; current: LiveEvent | null; running: Set<string>; onOpen: (id: string) => void;
+}) {
+  const chart = useMemo(() => layoutChart(agents), [agents]);
+  // A person has no place on the chart: their end of an event is the lead agent.
+  const root = chiefId ?? chart.nodes.find((n) => n.big)?.id ?? null;
+  const ends = current ? endsOf(current, root) : { from: null, to: null };
+  const route = ends.from && ends.to ? routePath(chart, ends.from, ends.to) : null;
+  const byId = new Map(agents.map((a) => [a.id, a]));
+  return (
+    <div style={{ overflowX: 'auto', padding: '10px 0' }}>
+      <div class="chart" style={{ width: chart.width, height: chart.height }}>
+        <svg width={chart.width} height={chart.height} aria-hidden="true">
+          <path class="lines" d={chart.lines} />
+          {route && <path key={`g${current!.id}`} class="route glow" d={route} pathLength={1} />}
+          {route && <path key={current!.id} class="route" d={route} pathLength={1} />}
+        </svg>
+        {route && <span key={current!.id} class="spark" style={{ offsetPath: `path('${route}')` }} />}
+        {chart.nodes.map((n) => {
+          const a = byId.get(n.id)!;
+          const hot = running.has(a.id) || current?.from.id === a.id || current?.to?.id === a.id;
+          return (
+            <button
+              key={a.id} class={`node${a.look.rig ? ` c-${a.look.rig}` : ''}${hot ? ' hot' : ''}${a.status === 'paused' ? ' paused' : ''}`}
+              style={{ '--c': a.look.color, left: n.x - n.w / 2, top: n.y, width: n.w, height: n.h }}
+              onClick={() => onOpen(a.id)} aria-label={`${a.name}, ${statusLine(a, current, running.has(a.id))}. Open conversations.`}
+            >
+              <Robot agent={a} height={n.big ? 100 : 78} />
+              <span class="nn" style={n.big ? { fontSize: 14 } : undefined}>{a.name}</span>
+              <span class="ns">{statusLine(a, current, running.has(a.id))}</span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** "Right now": the last few events, newest at the bottom. A new one pushes
+ *  the list up, and the oldest fades out through the top. */
+export function Feed({ feed }: { feed: LiveEvent[] }) {
+  const last = feed[feed.length - 1]?.id ?? '';
+  return (
+    <div class="feed" aria-live="polite">
+      {feed.length === 0 ? <p class="quiet">Quiet. Nothing has moved in Paperclip for a while.</p> : (
+        <ol key={last} style={{ listStyle: 'none', margin: 0, padding: 0, animation: 'upA .7s cubic-bezier(.22, 1, .36, 1)' }}>
+          {feed.map((e) => (
+            <li key={e.id}>
+              <span class="t">{clock(e.ts)}</span>
+              <span class="l">
+                <b>{e.from.name}</b>{' '}
+                {e.to && <><span class="arrow-t">→</span> <b>{e.to.name}</b>{' '}</>}
+                <span class="what">{e.text}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** The cards, filtered by kind (the instance's own kinds, in its order) and
+ *  by which agent is asking. Both lists come from the data. */
+export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => void }) {
+  const { cards, kinds } = board;
+  const [filter, setFilter] = useState<string>('all');
+  const [agent, setAgent] = useState<string>('');
+  const asking = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const c of cards) if (c.agent?.kind === 'agent' && c.agent.id) seen.set(c.agent.id, c.agent.name);
+    return [...seen].sort((a, b) => a[1].localeCompare(b[1]));
+  }, [cards]);
+  const mine = agent && asking.some(([id]) => id === agent) ? cards.filter((c) => c.agent?.id === agent) : cards;
+  const waiting = mine.filter((c) => !c.stalled), stalled = mine.filter((c) => c.stalled);
+  const count = (k: string) => waiting.filter((c) => c.kind === k).length;
+  const active = filter === 'all' || filter === 'stalled' || kinds.some((k) => k.key === filter) ? filter : 'all';
+  const shown = active === 'all' ? waiting : active === 'stalled' ? stalled : waiting.filter((c) => c.kind === active);
+  const chip = (f: string, label: string, n: number, icon?: KindDef['icon'], tone?: string) => (
+    <button class="chip" key={f} aria-pressed={active === f} onClick={() => setFilter(f)}>
+      {icon && <Icon name={icon} style={{ color: tone }} />}{label} <span>{n}</span>
+    </button>
+  );
+  return (
+    <section id="needs" aria-label="Needs you">
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '0 4px 14px' }}>
+        <h2 style={{ fontSize: 22, fontWeight: 600, letterSpacing: '-.03em' }}>Needs you</h2>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+          {chip('all', 'All', waiting.length)}
+          {kinds.map((k) => chip(k.key, k.label, count(k.key), k.icon, k.tone))}
+          {stalled.length > 0 && chip('stalled', 'Stalled', stalled.length)}
+          {asking.length > 1 && (
+            <select class="chip" aria-label="Only cards from one agent" value={agent} onChange={(e) => setAgent((e.target as HTMLSelectElement).value)} style={{ borderStyle: agent ? 'solid' : 'dashed', color: agent ? '#e8eaf0' : undefined }}>
+              <option value="">Any agent</option>
+              {asking.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+            </select>
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: 12 }}>
+        {shown.map((c) => {
+          const k = kindOf(board, c);
+          return (
+            <button class="card" key={c.id} onClick={() => onOpen(c)}>
+              <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: k.tone, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase' }}>
+                  <Icon name={k.icon} />{c.stalled ? 'Stalled' : k.label}
+                </span>
+                <span style={{ color: '#929aaa' }}>{cardWhen(c)}</span>
+              </span>
+              <span style={{ fontSize: 15, fontWeight: 550, lineHeight: 1.35, letterSpacing: '-.01em' }}>{c.title}</span>
+              <span style={{ fontSize: 12.5, lineHeight: 1.5, color: '#b3b9c6' }}>{c.sub}</span>
+              <span style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 'auto', paddingTop: 6, fontSize: 11.5, color: '#929aaa' }}>
+                <Chip agent={c.agent} />{c.agent?.name ?? 'Unassigned'} · {c.identifier}{c.duplicates.length ? ` · +${c.duplicates.length} filed twice` : ''}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+      {shown.length === 0 && <p class="muted" style={{ margin: '18px 4px' }}>{active === 'stalled' ? 'Nothing is stalled.' : 'Nothing here is waiting on you.'}</p>}
+    </section>
+  );
+}
+
+export function Artifacts({ artifacts, error, onOpen }: { artifacts: Artifact[] | null; error: string | null; onOpen: (a: Artifact) => void }) {
+  return (
+    <aside id="artifacts" class="pane" aria-label="Artifacts" style={{ flex: '1 1 280px', minWidth: 0, boxSizing: 'border-box' }}>
+      <h2 class="ct" style={{ marginBottom: 12 }}>Artifacts</h2>
+      {error && <p class="muted">Could not read the artifacts: {error}</p>}
+      {!error && artifacts === null && <p class="skel">Reading what the agents wrote…</p>}
+      {artifacts?.length === 0 && <p class="muted">No agent has written a document yet. Ask one for an artifact from its conversations.</p>}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+        {artifacts?.map((a) => (
+          <button class="row" key={`${a.issueId}:${a.key}`} onClick={() => onOpen(a)} style={{ alignItems: 'flex-start' }}>
+            <span class="av" style={{ width: 32, height: 32, borderRadius: 10, background: '#ffffff0f', color: '#b3b9c6' }}><Icon name="doc" /></span>
+            <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+              <span style={{ fontSize: 13.5, fontWeight: 550, lineHeight: 1.35 }}>{a.title}</span>
+              <span style={{ fontSize: 11.5, color: '#929aaa' }}>{a.by?.name ?? 'Paperclip'} · {a.identifier} · {ago(a.updatedAt)}</span>
+            </span>
+          </button>
+        ))}
+      </div>
+    </aside>
+  );
+}
+
+export function Floor({ board, artifacts, artifactsError, feed, current, running, onAgent, onCard, onArtifact }: {
+  board: Board; artifacts: Artifact[] | null; artifactsError: string | null; feed: LiveEvent[]; current: LiveEvent | null; running: Set<string>;
+  onAgent: (id: string) => void; onCard: (c: Card) => void; onArtifact: (a: Artifact) => void;
+}) {
+  const waiting = board.cards.filter((c) => !c.stalled).length;
+  const fact = (dt: string, dd: string) => (
+    <div><dt style={{ fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: '#929aaa', marginBottom: 4 }}>{dt}</dt><dd style={{ margin: 0, fontSize: 13 }}>{dd}</dd></div>
+  );
+  return (
+    <main>
+      <header style={{ margin: '0 4px 26px' }}>
+        <h1 style={{ margin: '0 0 9px', lineHeight: 1.18 }}><img src="/logo-word.png" alt="Crainframe" style={{ display: 'block', height: 46, maxWidth: '100%', objectFit: 'contain', objectPosition: 'left', mixBlendMode: 'screen' }} /></h1>
+        <p style={{ color: '#929aaa', fontSize: 13, lineHeight: 1.6, maxWidth: '60ch' }}>Every agent {board.companyName ? `at ${board.companyName}` : 'in Paperclip'}, who is acting on whose work right now, and what is waiting on you.</p>
+        <dl style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 26px', margin: '18px 0 0' }}>
+          {fact('Agents', `${board.agents.length} in the company`)}
+          {fact('Waiting on you', `${waiting} open`)}
+          {fact('Artifacts', artifacts ? `${artifacts.length} recent` : '…')}
+        </dl>
+      </header>
+      {board.readOnly && <p class="banner">Read-only run: you can look at everything, and every write is refused.</p>}
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
+        <div style={{ flex: '999 1 640px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 24 }}>
+          <section id="agents" class="pane" aria-label="Agents">
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, margin: '0 0 16px' }}>
+              <h2 class="ct">Org chart</h2>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 11, color: '#b3b9c6' }}><span class="live" />Live from Paperclip</span>
+            </div>
+            <OrgChart agents={board.agents} chiefId={board.chiefId} current={current} running={running} onOpen={onAgent} />
+            <h3 class="ct" style={{ margin: '14px 0 4px' }}>Right now</h3>
+            <Feed feed={feed} />
+          </section>
+          <Cards board={board} onOpen={onCard} />
+        </div>
+        <Artifacts artifacts={artifacts} error={artifactsError} onOpen={onArtifact} />
+      </div>
+    </main>
+  );
+}

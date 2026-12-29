@@ -1,0 +1,500 @@
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type {
+  AgentNode, Answer, Artifact, Board, Card, Comment, Conversation, DocumentBody, Interaction, MessageDetail, TaskDetail,
+} from '../../shared/types';
+import * as api from './api';
+import { kindOf } from './floor';
+import { ago, cardWhen, CHANNEL, icsFor } from './logic';
+import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, Robot } from './ui';
+
+/** Run one write: a busy flag, and the error on screen if it fails. */
+function useAct() {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    setBusy(true);
+    setError(null);
+    try { await fn(); return true; } catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
+  };
+  return { busy, error, act, setError };
+}
+
+/** Load something when the dialog opens, and again every `everyMs` while it
+ *  stays open (a thread is live: the agent may answer while you read). */
+function useLoad<T>(load: () => Promise<T>, key: string, everyMs = 0) {
+  const [data, setData] = useState<T | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const tick = useRef(0);
+  const reload = () => {
+    const mine = ++tick.current;
+    return load().then((d) => { if (mine === tick.current) { setData(d); setError(null); } }, (e: Error) => { if (mine === tick.current) setError(e.message); });
+  };
+  useEffect(() => {
+    setData(null);
+    void reload();
+    if (!everyMs) return;
+    const t = setInterval(() => { if (!document.hidden) void reload(); }, everyMs);
+    return () => clearInterval(t);
+  }, [key]);
+  return { data, error, reload };
+}
+
+const authorSide = (c: Comment) => (c.author.kind === 'user' ? 'me' : c.author.kind === 'system' ? 'sys' : 'them');
+
+function Comments({ comments, empty }: { comments: Comment[]; empty: string }) {
+  const end = useRef<HTMLDivElement>(null);
+  useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }); }, [comments.length]);
+  return (
+    <div class="thread">
+      {comments.length === 0 && <p class="muted" style={{ margin: 'auto', textAlign: 'center' }}>{empty}</p>}
+      {comments.map((c) => (
+        <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)}>
+          {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
+        </Bubble>
+      ))}
+      <div ref={end} />
+    </div>
+  );
+}
+
+const Steps = ({ steps, at }: { steps: string[]; at: number }) => (
+  <ol class="steps" aria-label="Approval path">{steps.map((s, i) => <li key={s} class={i < at ? 'past' : i === at ? 'now' : ''}>{s}</li>)}</ol>
+);
+
+/** Confirm closing the ticket without doing what it asks. */
+function DismissStrip({ card, busy, onKeep, onDismiss }: { card: Card; busy: boolean; onKeep: () => void; onDismiss: (reason: string) => void }) {
+  const [reason, setReason] = useState('');
+  return (
+    <div class="strip danger">
+      <p>This closes {card.identifier} in Paperclip as done, with a note that you dismissed it here. {card.agent ? `${card.agent.name} stops working on it.` : ''}{card.duplicates.length ? ` ${card.duplicates.join(', ')} ${card.duplicates.length === 1 ? 'is' : 'are'} about the same thing and stay open.` : ''}</p>
+      <label class="lab" style={{ marginTop: 10 }}>Reason, optional<input class="fld" value={reason} onInput={(e) => setReason(e.currentTarget.value)} placeholder="Already handled in person" /></label>
+      <div class="acts"><button class="sec" onClick={onKeep}>Keep it</button><button class="sec dng" disabled={busy} onClick={() => onDismiss(reason)}>Dismiss and close ticket</button></div>
+    </div>
+  );
+}
+
+type CardProps = { card: Card; board: Board; onClose: () => void; onChanged: () => void };
+
+/** A card, opened. Each kind has its own way to say yes. */
+export function CardDialog(p: CardProps) {
+  const k = kindOf(p.board, p.card);
+  return (
+    <Dialog label={p.card.title} onClose={p.onClose}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
+        <span class="kicker" style={{ color: k.tone }}>{k.label} · {p.card.identifier}</span>
+        <CloseX onClose={p.onClose} />
+      </div>
+      <h2>{p.card.title}</h2>
+      <p class="meta">
+        {p.card.agent?.name ?? 'Unassigned'} · {cardWhen(p.card)} · <a href={`${p.board.publicUrl}/${p.board.companySlug}/issues/${p.card.identifier}`} target="_blank" rel="noreferrer">Open in Paperclip</a>
+      </p>
+      {p.card.flow === 'reply' ? <ReplyBody {...p} /> : <TaskBody {...p} />}
+    </Dialog>
+  );
+}
+
+function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
+  const { data: m, error: loadError, reload } = useLoad<MessageDetail>(() => api.getMessage(card.id), card.id, 8000);
+  const [tab, setTab] = useState<'thread' | 'agent'>('thread');
+  const [text, setText] = useState('');
+  const [note, setNote] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [confirm, setConfirm] = useState<null | 'send' | 'dismiss'>(null);
+  const [copied, setCopied] = useState(false);
+  const { busy, error, act } = useAct();
+  const who = card.contact ?? 'them';
+  const channel = CHANNEL[card.channel ?? ''] ?? 'Message';
+  const draft = m?.draft && !m.draft.noReply ? m.draft : null;
+  const out = text.trim() || draft?.text || '';
+  const gmail = card.channel === 'gmail';
+  const done = () => { onChanged(); onClose(); };
+  const copy = async (t: string) => { await navigator.clipboard.writeText(t).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 1600); };
+  const send = () => act(async () => {
+    const usingDraft = draft !== null && out === draft.text;
+    const r = await api.sendMessage(card.id, { kind: usingDraft ? 'draft' : 'own', text: out, draftRevision: usingDraft ? draft.revision : undefined });
+    if (r.paperclipError) throw new Error(`Sent, but the ticket did not close: ${r.paperclipError}. Do not send again; dismiss it instead.`);
+    done();
+  }).then((ok) => { if (!ok) setConfirm(null); });
+
+  return (
+    <>
+      <Steps steps={[`${card.agent?.name ?? 'The agent'} drafts`, 'You review', gmail ? 'You send from Gmail' : 'Sent from your account', 'Ticket closes']} at={1} />
+      <div role="tablist" aria-label="Conversation" style={{ display: 'flex', gap: 2, borderBottom: '1px solid #ffffff1f', marginBottom: 14 }}>
+        <button class="tab" role="tab" aria-selected={tab === 'thread'} onClick={() => setTab('thread')}>{who} · {channel}</button>
+        <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{card.agent?.name ?? 'Agent'}{m?.comments.length ? ` · ${m.comments.length}` : ''}</button>
+      </div>
+      {!m && !loadError && <p class="skel">Reading the thread…</p>}
+      <Err error={loadError} />
+      {m && tab === 'thread' && (
+        <>
+          <div class="thread">
+            {m.recent?.map((r, i) => (r.event
+              ? <Bubble key={i} who={ago(r.ts)} side="sys" text={r.text} />
+              : <Bubble key={i} who={r.fromMe ? 'You' : r.sender} side={r.fromMe ? 'me' : 'them'} text={r.text} when={ago(r.ts)}>
+                  {r.attachments?.map((a) => (a.contentType.startsWith('image/')
+                    ? <a key={a.id} href={a.url} target="_blank" rel="noreferrer"><img src={a.url} alt={a.name} style={{ maxWidth: 220, maxHeight: 200, borderRadius: 10 }} /></a>
+                    : <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>))}
+                </Bubble>))}
+            {!m.recent && <p class="muted">The live thread is not available here{m.recentError ? `: ${m.recentError}` : '.'}{m.meta.link ? <> <a href={m.meta.link} target="_blank" rel="noreferrer">Open it where it lives.</a></> : null}</p>}
+          </div>
+          {draft ? (
+            <div class="draft">
+              <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>Suggested reply</b><span style={{ color: '#929aaa' }}>draft {draft.revision} · {ago(draft.updatedAt)}</span></div>
+              <p>{draft.text}</p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                <button class="chip" style={{ borderStyle: 'solid' }} onClick={() => setText(draft.text)}>Use and edit</button>
+                <button class="chip" style={{ borderStyle: 'solid' }} onClick={() => void copy(draft.text)}>{copied ? 'Copied' : 'Copy'}</button>
+              </div>
+            </div>
+          ) : <p class="block">{m.draft?.noReply ? m.draft.text : 'No suggested reply yet. The agent writes one on its next pass; you can also write your own below.'}</p>}
+          <label class="lab" style={{ marginTop: 14 }}>Your reply
+            <textarea class="fld" rows={3} value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder={draft ? 'Leave empty to send the suggested reply as written' : `Write to ${who}`} />
+          </label>
+        </>
+      )}
+      {m && tab === 'agent' && (
+        <>
+          <Comments comments={m.comments} empty="Nothing said to the agent about this one yet." />
+          <label class="lab">Tell {card.agent?.name ?? 'the agent'} how to change the draft
+            <textarea class="fld" rows={3} value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder="Shorter. Say Sunday works too." />
+          </label>
+          <Files files={files} onChange={setFiles}>
+            <button class="sec" style={{ marginLeft: 'auto' }} disabled={busy || (!note.trim() && !files.length)}
+              onClick={() => act(async () => { await api.postWithFiles(card.id, note, files); setNote(''); setFiles([]); await reload(); })}>Send to {card.agent?.name ?? 'Agent'}<Icon name="right" /></button>
+          </Files>
+        </>
+      )}
+      <Err error={error} />
+      {confirm === 'send' && (
+        <div class="strip">
+          <p>Send this to {who} on {channel}? It goes out from your account right away and cannot be taken back.</p>
+          <p class="block" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{out}</p>
+          <div class="acts"><button class="sec" onClick={() => setConfirm(null)}>Not yet</button><button class="btn" disabled={busy} onClick={() => void send()}>{busy ? 'Sending…' : 'Send now'}</button></div>
+        </div>
+      )}
+      {confirm === 'dismiss' && <DismissStrip card={card} busy={busy} onKeep={() => setConfirm(null)} onDismiss={(r) => act(() => api.dismiss(card.id, r)).then((ok) => ok && done())} />}
+      {confirm === null && (
+        <div class="foot">
+          <span class="note">{gmail ? 'Email is draft-only: copy the reply, send it from Gmail, then mark it replied.' : m && !m.sendable ? m.sendBlockedReason : 'Nothing leaves until you press Send and confirm.'}</span>
+          <div class="acts">
+            <button class="sec dng" onClick={() => setConfirm('dismiss')}>Dismiss</button>
+            <button class="sec" disabled={busy} onClick={() => act(() => api.markDone(card.id, 'Replied outside crainframe.')).then((ok) => ok && done())}>I replied myself</button>
+            {gmail
+              ? <button class="btn" disabled={!out} onClick={() => { void copy(out); if (m?.meta.link) window.open(m.meta.link, '_blank', 'noopener'); }}>{copied ? 'Copied' : 'Copy and open Gmail'}</button>
+              : <button class="btn" disabled={!m?.sendable || !out || busy} onClick={() => setConfirm('send')}>Send<Icon name="right" /></button>}
+          </div>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A pending card an agent put on the ticket: questions to answer, or a
+ *  proposal to accept or decline. */
+function InteractionCard({ taskId, it, onDone, acceptLabel }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string }) {
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [other, setOther] = useState<Record<string, string>>({});
+  const [why, setWhy] = useState('');
+  const { busy, error, act } = useAct();
+  const questions = it.questions ?? [];
+  const toggle = (qid: string, oid: string, multi: boolean) =>
+    setPicked((s) => ({ ...s, [qid]: multi ? (s[qid]?.includes(oid) ? s[qid].filter((x) => x !== oid) : [...(s[qid] ?? []), oid]) : [oid] }));
+  const answers: Answer[] = questions.map((q) => ({ questionId: q.id, optionIds: picked[q.id] ?? [], otherText: other[q.id]?.trim() || null }));
+  const complete = questions.every((q, i) => !q.required || answers[i].optionIds.length > 0 || answers[i].otherText);
+  const text = [it.summary, typeof (it.payload as { bodyMarkdown?: unknown } | null)?.bodyMarkdown === 'string' ? (it.payload as { bodyMarkdown: string }).bodyMarkdown : null].filter(Boolean).join('\n\n');
+  return (
+    <div class="draft" style={{ marginTop: 10 }}>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>{it.title ?? (questions.length ? 'A question for you' : 'Waiting for your go-ahead')}</b><span style={{ color: '#929aaa' }}>{it.createdBy.name} · {ago(it.createdAt)}</span></div>
+      {text && <Markdown text={text} class="bub-body-plain" />}
+      {questions.map((q) => (
+        <fieldset key={q.id} style={{ border: 0, padding: 0, margin: '10px 0 0' }}>
+          <legend style={{ fontSize: 14, fontWeight: 550, padding: 0, marginBottom: 4 }}>{q.prompt}</legend>
+          {q.options.map((o) => (
+            <label class="opt" key={o.id}>
+              <input type={q.selectionMode === 'multi' ? 'checkbox' : 'radio'} name={`${it.id}-${q.id}`} checked={picked[q.id]?.includes(o.id) ?? false} onChange={() => toggle(q.id, o.id, q.selectionMode === 'multi')} />
+              <span>{o.label}{o.description ? <small>{o.description}</small> : null}</span>
+            </label>
+          ))}
+          {(q.allowOther || q.options.length === 0) && <input class="fld" aria-label="Another answer" placeholder="Something else" value={other[q.id] ?? ''} onInput={(e) => setOther((s) => ({ ...s, [q.id]: e.currentTarget.value }))} style={{ marginTop: 6 }} />}
+        </fieldset>
+      ))}
+      <Err error={error} />
+      {questions.length > 0 ? (
+        <div class="strip-acts" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
+          <button class="btn" disabled={busy || !complete} onClick={() => act(() => api.respond(taskId, it.id, answers)).then((ok) => ok && onDone())}>Send answers</button>
+        </div>
+      ) : (
+        <>
+          <label class="lab" style={{ marginTop: 10 }}>If you decline, why (optional)<input class="fld" value={why} onInput={(e) => setWhy(e.currentTarget.value)} placeholder="Wrong time" /></label>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 12 }}>
+            <button class="sec" disabled={busy} onClick={() => act(() => api.reject(taskId, it.id, why.trim() || undefined)).then((ok) => ok && onDone())}>Decline</button>
+            <button class="btn" disabled={busy} onClick={() => act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone())}>{acceptLabel}</button>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Lines of a proposed action that read as steps: a markdown list, ticked locally. */
+const stepsOf = (md: string | undefined) => (md ?? '').split(/\r?\n/).map((l) => /^\s*(?:[-*]|\d+[.)])\s+(?:\[[ x]\]\s*)?(.+)$/.exec(l)?.[1]?.trim()).filter((x): x is string => Boolean(x));
+
+function TaskBody({ card, board, onClose, onChanged }: CardProps) {
+  const { data: t, error: loadError, reload } = useLoad<TaskDetail>(() => api.getTask(card.id), card.id, 8000);
+  const [note, setNote] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [confirm, setConfirm] = useState(false);
+  const [ticked, setTicked] = useState<Record<number, boolean>>({});
+  const { busy, error, act } = useAct();
+  const cal = card.flow === 'calendar';
+  const pending = t?.interactions.filter((i) => i.status === 'pending') ?? [];
+  const steps = stepsOf(t?.sections.proposedAction);
+  const done = () => { onChanged(); onClose(); };
+  const s = t?.sections;
+  const labelled = s && (s.whatChanged || s.whyItMatters || s.proposedAction);
+  const say = () => act(async () => { await api.postWithFiles(card.id, note, files); setNote(''); setFiles([]); await reload(); });
+  const finish = () => act(async () => {
+    if (files.length) await api.postWithFiles(card.id, note, files);
+    await api.markDone(card.id, files.length ? '' : note);
+  }).then((ok) => ok && done());
+  const ics = () => {
+    const blob = new Blob([icsFor(card.title, card.deadline!, `${board.publicUrl}/${board.companySlug}/issues/${card.identifier}`)], { type: 'text/calendar' });
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${card.identifier}.ics` });
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  return (
+    <>
+      <Steps
+        steps={cal ? ['Proposed', 'You accept', `${card.agent?.name ?? 'The agent'} writes it to your calendar`, 'Ticket closes'] : [`Filed by ${card.agent?.name ?? 'an agent'}`, pending.length ? 'You answer' : 'You do it', 'You tick it off', 'Ticket closes']}
+        at={1}
+      />
+      {!t && !loadError && <p class="skel">Reading the ticket…</p>}
+      <Err error={loadError} />
+      {t && (
+        <>
+          {labelled ? (
+            <>
+              {s.whatChanged && <div class="block"><span class="ct">What changed</span><Markdown text={s.whatChanged} /></div>}
+              {s.whyItMatters && <div class="block"><span class="ct">Why it matters</span><Markdown text={s.whyItMatters} /></div>}
+              {s.proposedAction && steps.length === 0 && <div class="block"><span class="ct">Proposed action</span><Markdown text={s.proposedAction} /></div>}
+              {s.deadline && <div class="block"><span class="ct">Deadline</span><Markdown text={s.deadline} /></div>}
+            </>
+          ) : t.description.trim() && <div class="block"><Markdown text={t.description} /></div>}
+          {steps.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 10 }}>
+              {steps.map((x, i) => <label class="check" key={i}><input type="checkbox" checked={ticked[i] ?? false} onChange={() => setTicked((v) => ({ ...v, [i]: !v[i] }))} />{x}</label>)}
+            </div>
+          )}
+          {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} />)}
+          {t.comments.length > 0 && (
+            <details style={{ marginTop: 12 }} open={pending.length === 0 && t.comments.length <= 3}>
+              <summary class="muted" style={{ cursor: 'pointer', minHeight: 32 }}>Conversation on this ticket · {t.comments.length}</summary>
+              <Comments comments={t.comments} empty="" />
+            </details>
+          )}
+          <label class="lab" style={{ marginTop: 12 }}>{cal ? 'Change something first, or leave a note' : 'Note for the ticket, optional'}
+            <textarea class="fld" rows={2} value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder={cal ? 'Make it 8 instead of 7:30' : 'Anything the agent should know about how it went'} />
+          </label>
+          <Files files={files} onChange={setFiles} />
+        </>
+      )}
+      <Err error={error} />
+      {confirm
+        ? <DismissStrip card={card} busy={busy} onKeep={() => setConfirm(false)} onDismiss={(r) => act(() => api.dismiss(card.id, r)).then((ok) => ok && done())} />
+        : (
+          <div class="foot">
+            <span class="note">{cal
+              ? pending.length ? 'Nothing is written to your calendar until you accept.' : 'No proposal is pending on this ticket. Say what you want, or tick it off.'
+              : 'Ticking it off closes the ticket as done, with your note.'}</span>
+            <div class="acts">
+              <button class="sec dng" onClick={() => setConfirm(true)}>Dismiss</button>
+              {cal && card.deadline && <button class="sec" onClick={ics}>Download .ics</button>}
+              <button class="sec" disabled={busy || (!note.trim() && !files.length)} onClick={() => void say()}>Send note</button>
+              <button class="btn" disabled={busy || !t} onClick={() => void finish()}>{cal ? 'Mark handled' : 'Tick it off'}</button>
+            </div>
+          </div>
+        )}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- agent ----
+
+const MODES: { id: api.ChatKind; label: string; ph: string; send: string }[] = [
+  { id: 'message', label: 'Message', ph: 'Say something', send: 'Send' },
+  { id: 'task', label: 'New task', ph: 'Describe the task. It becomes a new ticket for this agent.', send: 'Create task' },
+  { id: 'artifact', label: 'New artifact', ph: 'Describe the document you want. It lands under Artifacts when it is written.', send: 'Ask for it' },
+];
+
+/** An agent, opened: its conversations (searchable, pinnable), and inside
+ *  one, the thread and a box that can also start a task or ask for an artifact. */
+export function AgentDialog({ agent, board, initial, onClose, onChanged, onPin, onCard }: {
+  agent: AgentNode; board: Board; initial: string | null; onClose: () => void; onChanged: () => Promise<unknown>;
+  onPin: (id: string, pinned: boolean) => void; onCard: (c: Card) => void;
+}) {
+  const [q, setQ] = useState('');
+  /** A conversation id, 'new' for one not started yet, or null for the list. */
+  const [open, setOpen] = useState<string | null>(initial);
+  const mine = useMemo(() => board.conversations.filter((c) => c.agentId === agent.id), [board, agent.id]);
+  const needle = q.trim().toLowerCase();
+  const hit = (c: Conversation) => !needle || `${c.title} ${c.preview} ${c.identifier}`.toLowerCase().includes(needle);
+  const pinned = mine.filter((c) => board.pins.includes(c.id) && hit(c)), others = mine.filter((c) => !board.pins.includes(c.id) && hit(c));
+  const row = (c: Conversation, isPinned: boolean) => (
+    <div key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+      <button class="row" onClick={() => setOpen(c.id)}>
+        <span style={{ minWidth: 0, flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 14, fontWeight: 550 }}>{c.title}</span>
+          <span class="pre">{c.identifier} · {c.preview}</span>
+        </span>
+        {c.working && <span class="tag live-t">working</span>}
+        {(c.status === 'done' || c.status === 'cancelled') && <span class="tag">closed</span>}
+        {c.status === 'in_review' && <span class="tag" style={{ color: '#f0a93b', borderColor: '#f0a93b55' }}>needs you</span>}
+        <span style={{ fontSize: 11.5, color: '#929aaa', flex: 'none' }}>{ago(c.lastActivityAt ?? c.createdAt)}</span>
+      </button>
+      <button class="x" aria-label={isPinned ? 'Unpin conversation' : 'Pin conversation'} aria-pressed={isPinned} disabled={board.readOnly} onClick={() => onPin(c.id, !isPinned)}
+        style={isPinned ? { color: 'var(--acc)', borderColor: 'color-mix(in srgb, var(--acc) 45%, transparent)' } : undefined}>
+        <Icon name="pin" style={isPinned ? { fill: 'currentColor' } : undefined} />
+      </button>
+    </div>
+  );
+  return (
+    <Dialog label={agent.name} onClose={onClose}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 14 }}>
+        <Robot agent={agent} height={64} />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2 style={{ fontSize: 22, letterSpacing: '-.03em' }}>{agent.name}</h2>
+          <p style={{ marginTop: 3, fontSize: 12.5, lineHeight: 1.5, color: '#929aaa' }}>{agent.capabilities ?? agent.title ?? ''}</p>
+        </div>
+        <CloseX onClose={onClose} />
+      </div>
+      {open === null ? (
+        <>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
+            <label style={{ flex: '1 1 220px', position: 'relative', display: 'block' }}>
+              <span style={{ position: 'absolute', left: 12, top: 13, color: '#929aaa' }}><Icon name="search" /></span>
+              <input class="fld" type="search" aria-label="Search conversations" value={q} onInput={(e) => setQ(e.currentTarget.value)} placeholder="Search conversations" style={{ paddingLeft: 36 }} />
+            </label>
+            <button class="btn" onClick={() => setOpen('new')}><Icon name="plus" />New conversation</button>
+          </div>
+          {pinned.length > 0 && <h3 class="ct" style={{ margin: '16px 0 4px' }}>Pinned</h3>}
+          {pinned.map((c) => row(c, true))}
+          <h3 class="ct" style={{ margin: '16px 0 4px' }}>Conversations</h3>
+          {others.map((c) => row(c, false))}
+          {pinned.length + others.length === 0 && <p class="muted" style={{ margin: '10px 4px' }}>{needle ? 'No conversation matches that search.' : `Nothing with ${agent.name} in the last week. Start one.`}</p>}
+        </>
+      ) : (
+        <Chat agent={agent} board={board} convo={mine.find((c) => c.id === open) ?? null} onBack={() => setOpen(null)} onOpen={setOpen} onChanged={onChanged} onCard={onCard} />
+      )}
+    </Dialog>
+  );
+}
+
+function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
+  agent: AgentNode; board: Board; convo: Conversation | null; onBack: () => void; onOpen: (id: string) => void;
+  onChanged: () => Promise<unknown>; onCard: (c: Card) => void;
+}) {
+  const { data: t, error: loadError, reload } = useLoad<TaskDetail | null>(() => (convo ? api.getTask(convo.id) : Promise.resolve(null)), convo?.id ?? 'new', convo ? 5000 : 0);
+  const [mode, setMode] = useState<api.ChatKind>('message');
+  const [text, setText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [made, setMade] = useState<string | null>(null);
+  const { busy, error, act } = useAct();
+  const m = MODES.find((x) => x.id === mode)!;
+  const card = convo ? board.cards.find((c) => c.id === convo.id) : undefined;
+  const pending = t?.interactions.some((i) => i.status === 'pending');
+  const send = () => act(async () => {
+    setMade(null);
+    if (convo && mode === 'message') {
+      // The agent is the assignee, so the comment wakes it.
+      await api.postWithFiles(convo.id, text, files);
+      await reload();
+    } else {
+      const out = await api.startChat(agent.id, text, files, mode);
+      await onChanged();
+      if (convo) setMade(`${mode === 'artifact' ? 'Asked' : 'Created'} as ${out.identifier ?? 'a new ticket'}. It is the newest conversation with ${agent.name}.`);
+      else onOpen(out.id);
+    }
+    setText('');
+    setFiles([]);
+  });
+  return (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+        <button class="sec" onClick={onBack} style={{ padding: '0 12px 0 8px' }}><Icon name="back" />Conversations</button>
+        <h3 style={{ fontSize: 15, fontWeight: 550, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{convo ? convo.title : `New conversation with ${agent.name}`}</h3>
+      </div>
+      <Err error={loadError} />
+      <div style={{ minHeight: 120 }}>
+        {convo && !t && !loadError && <p class="skel">Reading the conversation…</p>}
+        {t && (
+          <div class="thread" style={{ maxHeight: 'min(340px, 40vh)' }}>
+            {t.description.trim() && <Bubble who={`${t.identifier} · how it started`} side="sys" text={t.description} markdown />}
+            {t.comments.map((c) => <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)} />)}
+            {t.working && <p class="muted"><span class="live" style={{ display: 'inline-block', marginRight: 8 }} />{agent.name} is working on this…</p>}
+          </div>
+        )}
+        {!convo && <p class="muted" style={{ padding: '40px 0', textAlign: 'center' }}>Start it off. A message, a task or an artifact.</p>}
+      </div>
+      {card && (pending || card.flow === 'reply') && (
+        <p class="strip" style={{ marginTop: 0, marginBottom: 12, display: 'flex', gap: 12, alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' }}>
+          <span>{card.flow === 'reply' ? 'There is a reply to review on this one.' : 'A card on this conversation is waiting on you.'}</span>
+          <button class="sec" onClick={() => onCard(card)}>Open the card</button>
+        </p>
+      )}
+      <div role="group" aria-label="What to send" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
+        {MODES.map((x) => <button key={x.id} class="chip" aria-pressed={mode === x.id} onClick={() => setMode(x.id)}>{x.label}</button>)}
+      </div>
+      <textarea class="fld" rows={3} aria-label={m.ph} value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder={m.ph} />
+      <Files files={files} onChange={setFiles}>
+        <button class="btn" style={{ marginLeft: 'auto' }} disabled={busy || board.readOnly || (!text.trim() && !files.length)} onClick={() => void send()}>{busy ? 'Sending…' : m.send}<Icon name="right" /></button>
+      </Files>
+      {made && <p class="ok" style={{ marginTop: 10 }}>{made}</p>}
+      <Err error={error} />
+    </>
+  );
+}
+
+// -------------------------------------------------------------- artifact ----
+
+/** A document an agent wrote, with a box to say what should change. */
+export function ArtifactDialog({ artifact, onClose, onChanged }: { artifact: Artifact; onClose: () => void; onChanged: () => void }) {
+  const { data: doc, error: loadError } = useLoad<DocumentBody>(() => api.getDocument(artifact.issueId, artifact.key), `${artifact.issueId}:${artifact.key}`);
+  const [text, setText] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
+  const [sent, setSent] = useState(false);
+  const { busy, error, act } = useAct();
+  const by = artifact.by?.name ?? 'the agent';
+  const send = () => act(async () => {
+    const body = `Revision request for the \`${artifact.key}\` document (“${artifact.title}”):\n\n${text.trim()}`;
+    await api.postWithFiles(artifact.issueId, body, files, artifact.by?.kind === 'agent' && artifact.by.id ? [artifact.by.id] : undefined);
+    setText('');
+    setFiles([]);
+    setSent(true);
+    onChanged();
+  });
+  return (
+    <Dialog label={artifact.title} onClose={onClose}>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
+        <span class="kicker" style={{ color: 'var(--acc)' }}>Artifact · {artifact.identifier}</span>
+        <CloseX onClose={onClose} />
+      </div>
+      <h2>{artifact.title}</h2>
+      <p class="meta" style={{ marginBottom: 16, display: 'flex', gap: 7, alignItems: 'center' }}><Chip agent={artifact.by} />By {by} · {ago(artifact.updatedAt)} · on “{artifact.issueTitle}”</p>
+      {!doc && !loadError && <p class="skel">Opening the document…</p>}
+      <Err error={loadError} />
+      {doc && <div class="block doc"><Markdown text={doc.body} /></div>}
+      <label class="lab" style={{ marginTop: 16 }}>Ask {by} for a revision
+        <textarea class="fld" rows={3} value={text} onInput={(e) => { setText(e.currentTarget.value); setSent(false); }} placeholder="Say what should change" />
+      </label>
+      <Files files={files} onChange={setFiles}>
+        <button class="sec" style={{ marginLeft: 'auto' }} disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? 'Sending…' : 'Send revision'}<Icon name="right" /></button>
+      </Files>
+      {sent && <p class="ok" style={{ marginTop: 10 }}>Sent to {by} on {artifact.identifier}. The thread is under their conversations.</p>}
+      <Err error={error} />
+      <div class="foot" style={{ justifyContent: 'flex-end' }}>
+        {doc && <a class="btn" href={doc.paperclipUrl} target="_blank" rel="noreferrer">Open in Paperclip<Icon name="out" /></a>}
+      </div>
+    </Dialog>
+  );
+}

@@ -1,0 +1,12 @@
+{
+  "owner": "Sam",
+  "agents": {
+    "release-manager": { "icon": "release-manager.svg", "color": "#8fdcff", "order": 1 }
+  },
+  "ignoreTitles": ["^nightly sync$"],
+  "kinds": [
+    { "key": "approve", "label": "Approve", "match": { "status": "in_review" } },
+    { "key": "launch", "label": "Launches", "flow": "calendar", "match": { "label": "^launch$" } },
+    { "key": "todo", "label": "To do" }
+  ]
+}

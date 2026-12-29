@@ -1,0 +1,15 @@
+# The prod image, run on the laptop against a real Paperclip, the same as a pod
+# would. Settings come from .env, then .env.local for anything secret. To use a profile kept outside the repo, mount it and point
+# CRAINFRAME_PROFILE_DIR at it:
+#   volumes: ["/path/to/work-profile:/profile:ro"]   # CRAINFRAME_PROFILE_DIR=/profile
+# `npm run dev` is the faster loop for anything but checking the image itself.
+#   docker compose up --build    # then http://localhost:8794
+services:
+  crainframe:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+      - path: .env.local
+        required: false
+    ports: ["8794:8794"]

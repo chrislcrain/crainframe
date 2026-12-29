@@ -1,0 +1,35 @@
+[
+ {
+  "id": "c0000000-0000-4000-8000-000000000001",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "issueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  "authorAgentId": "22222222-2222-4222-8222-222222222222",
+  "authorUserId": null,
+  "authorType": "agent",
+  "body": "Filed from the email thread. Dana's ask is still open.",
+  "createdAt": "2026-10-18T21:01:50.000Z",
+  "updatedAt": "2026-10-18T21:01:50.000Z"
+ },
+ {
+  "id": "c0000000-0000-4000-8000-000000000002",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "issueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  "authorAgentId": "11111111-1111-4111-8111-111111111111",
+  "authorUserId": null,
+  "authorType": "agent",
+  "body": "Picked this up. I asked which day works; the card above has the options.",
+  "createdAt": "2026-10-18T21:02:40.000Z",
+  "updatedAt": "2026-10-18T21:02:40.000Z"
+ },
+ {
+  "id": "c0000000-0000-4000-8000-000000000003",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "issueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  "authorAgentId": "11111111-1111-4111-8111-111111111111",
+  "authorUserId": null,
+  "authorType": "agent",
+  "body": "The 10/24-10/25 window has passed with no plan recorded, so I withdrew the first card and put up a fresh one.",
+  "createdAt": "2026-10-25T23:32:18.751Z",
+  "updatedAt": "2026-10-25T23:32:18.751Z"
+ }
+]

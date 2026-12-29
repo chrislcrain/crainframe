@@ -1,0 +1,58 @@
+[
+ {
+  "id": "33333333-3333-4333-8333-333333333333",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "name": "Planner",
+  "urlKey": "planner",
+  "role": "general",
+  "title": "Planner",
+  "status": "idle",
+  "reportsTo": "11111111-1111-4111-8111-111111111111",
+  "capabilities": "Planner.",
+  "adapterType": "claude_local",
+  "createdAt": "2026-10-01T12:00:00.000Z",
+  "updatedAt": "2026-10-01T12:00:00.000Z"
+ },
+ {
+  "id": "44444444-4444-4444-8444-444444444444",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "name": "Archivist",
+  "urlKey": "archivist",
+  "role": "general",
+  "title": "Archivist",
+  "status": "idle",
+  "reportsTo": "11111111-1111-4111-8111-111111111111",
+  "capabilities": "Archivist.",
+  "adapterType": "claude_local",
+  "createdAt": "2026-10-01T12:00:00.000Z",
+  "updatedAt": "2026-10-01T12:00:00.000Z"
+ },
+ {
+  "id": "11111111-1111-4111-8111-111111111111",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "name": "Lead",
+  "urlKey": "lead",
+  "role": "ceo",
+  "title": "Lead",
+  "status": "idle",
+  "reportsTo": null,
+  "capabilities": "Lead.",
+  "adapterType": "claude_local",
+  "createdAt": "2026-10-01T12:00:00.000Z",
+  "updatedAt": "2026-10-01T12:00:00.000Z"
+ },
+ {
+  "id": "22222222-2222-4222-8222-222222222222",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "name": "Scout",
+  "urlKey": "scout",
+  "role": "researcher",
+  "title": "Scout",
+  "status": "idle",
+  "reportsTo": "11111111-1111-4111-8111-111111111111",
+  "capabilities": "Scout.",
+  "adapterType": "claude_local",
+  "createdAt": "2026-10-01T12:00:00.000Z",
+  "updatedAt": "2026-10-01T12:00:00.000Z"
+ }
+]

@@ -1,0 +1,102 @@
+[
+ {
+  "id": "d0000000-0000-4000-8000-000000000001",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "issueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  "kind": "ask_user_questions",
+  "status": "cancelled",
+  "continuationPolicy": "wake_assignee",
+  "title": "When do you want to meet Dana?",
+  "createdByAgentId": "11111111-1111-4111-8111-111111111111",
+  "resolvedByAgentId": "11111111-1111-4111-8111-111111111111",
+  "resolvedAt": "2026-10-25T23:32:15.209Z",
+  "payload": {
+   "version": 1,
+   "questions": [
+    {
+     "id": "day",
+     "prompt": "Which day should go in the reply to Dana?",
+     "selectionMode": "single",
+     "required": true,
+     "allowOther": true,
+     "options": [
+      {
+       "id": "tonight",
+       "label": "Tonight, Sun 10/18",
+       "description": "Before she travels Monday."
+      },
+      {
+       "id": "weeknight",
+       "label": "A weeknight 10/20-10/22",
+       "description": "Say which night in Other."
+      },
+      {
+       "id": "sat",
+       "label": "Sat 10/24",
+       "description": "Any time."
+      },
+      {
+       "id": "sun",
+       "label": "Sun 10/25",
+       "description": "Any time."
+      }
+     ]
+    }
+   ]
+  },
+  "result": {
+   "version": 1,
+   "outcome": "withdrawn",
+   "reason": "Day options (10/18-10/25) are now past; replacing with a refreshed card."
+  },
+  "createdAt": "2026-10-18T21:02:38.567Z",
+  "updatedAt": "2026-10-25T23:32:15.209Z"
+ },
+ {
+  "id": "d0000000-0000-4000-8000-000000000002",
+  "companyId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+  "issueId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+  "kind": "ask_user_questions",
+  "status": "pending",
+  "continuationPolicy": "wake_assignee",
+  "title": "Still want to meet Dana? Pick a new day or close",
+  "createdByAgentId": "11111111-1111-4111-8111-111111111111",
+  "payload": {
+   "version": 1,
+   "questions": [
+    {
+     "id": "day",
+     "prompt": "Which day should go in the reply to Dana?",
+     "selectionMode": "single",
+     "required": true,
+     "allowOther": true,
+     "options": [
+      {
+       "id": "handled",
+       "label": "Already handled",
+       "description": "Close the ticket."
+      },
+      {
+       "id": "this-week",
+       "label": "This week",
+       "description": "A weeknight."
+      },
+      {
+       "id": "next-weekend",
+       "label": "Next weekend",
+       "description": "Sat or Sun."
+      },
+      {
+       "id": "ask",
+       "label": "Ask her",
+       "description": "Let her pick."
+      }
+     ]
+    }
+   ]
+  },
+  "result": null,
+  "createdAt": "2026-10-25T23:32:15.344Z",
+  "updatedAt": "2026-10-25T23:32:15.344Z"
+ }
+]
