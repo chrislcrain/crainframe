@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AgentNode, Artifact, Board, Card, KindDef, LiveEvent } from '../../shared/types';
 import * as api from './api';
-import { ago, cardWhen, clock, endsOf, layoutChart, routePath } from './logic';
+import { ago, cardWhen, clock, endsOf, layoutChart, routePath, fileKind, searchArtifacts } from './logic';
 import { Chip, Icon, Robot } from './ui';
 
 const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b' };
@@ -178,21 +178,23 @@ function ArtifactRow({ a, canDelete, onOpen, onDeleted }: { a: Artifact; canDele
   const [error, setError] = useState<string | null>(null);
   const del = () => {
     setBusy(true);
-    api.deleteArtifact(a.issueId, a.key).then(onDeleted, (e: Error) => { setError(e.message); setBusy(false); });
+    api.deleteArtifact(a).then(onDeleted, (e: Error) => { setError(e.message); setBusy(false); });
   };
   return (
     <div class="art">
       <button class="row" onClick={() => onOpen(a)} style={{ alignItems: 'flex-start' }}>
-        <span class="av" style={{ width: 32, height: 32, borderRadius: 10, background: '#ffffff0f', color: '#b3b9c6' }}><Icon name="doc" /></span>
+        {a.file && a.file.contentType.startsWith('image/') && !/svg/.test(a.file.contentType)
+          ? <img class="av" src={a.file.url} alt="" loading="lazy" style={{ width: 32, height: 32, borderRadius: 10, objectFit: 'cover', background: '#ffffff0f' }} />
+          : <span class="av" style={{ width: 32, height: 32, borderRadius: 10, background: '#ffffff0f', color: '#b3b9c6' }}><Icon name={a.file ? 'clip' : 'doc'} /></span>}
         <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 13.5, fontWeight: 550, lineHeight: 1.35 }}>{a.title}</span>
-          <span style={{ fontSize: 11.5, color: '#929aaa' }}>{a.by?.name ?? 'Paperclip'} · {a.identifier} · {ago(a.updatedAt)}</span>
+          <span style={{ fontSize: 13.5, fontWeight: 550, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{a.title}</span>
+          <span style={{ fontSize: 11.5, color: '#929aaa' }}>{a.file ? `${fileKind(a.file.contentType, a.file.name)} · ` : ''}{a.by?.name ?? 'Paperclip'} · {a.identifier} · {ago(a.updatedAt)}</span>
         </span>
       </button>
       {canDelete && !asking && <button class="del" aria-label={`Delete ${a.title}`} title="Delete" onClick={() => setAsking(true)}><Icon name="trash" /></button>}
       {asking && (
         <p class="ask" role="alert">
-          <span>{error ? `Could not delete: ${error}` : 'Delete this document from Paperclip for good?'}</span>
+          <span>{error ? `Could not delete: ${error}` : `Delete this ${a.file ? 'file' : 'document'} from Paperclip for good?`}</span>
           <button class="sec danger" disabled={busy} onClick={del}>{busy ? 'Deleting…' : 'Delete'}</button>
           <button class="sec" disabled={busy} onClick={() => { setAsking(false); setError(null); }}>Keep</button>
         </p>
@@ -203,14 +205,23 @@ function ArtifactRow({ a, canDelete, onOpen, onDeleted }: { a: Artifact; canDele
 
 /** What the agents wrote, newest first. */
 export function Artifacts({ artifacts, error, canDelete, onOpen, onChanged }: { artifacts: Artifact[] | null; error: string | null; canDelete: boolean; onOpen: (a: Artifact) => void; onChanged: () => void }) {
+  const [q, setQ] = useState('');
+  const shown = artifacts ? searchArtifacts(artifacts, q) : null;
   return (
     <aside id="artifacts" class="pane" aria-label="Artifacts" style={{ flex: '1 1 280px', minWidth: 0, boxSizing: 'border-box' }}>
       <h2 class="ct" style={{ marginBottom: 12 }}>Artifacts</h2>
+      {artifacts !== null && artifacts.length > 0 && (
+        <label style={{ position: 'relative', display: 'block', marginBottom: 10 }}>
+          <span style={{ position: 'absolute', left: 12, top: 13, color: '#929aaa' }}><Icon name="search" /></span>
+          <input class="fld" type="search" aria-label="Search artifacts" value={q} onInput={(e) => setQ(e.currentTarget.value)} placeholder="Search artifacts" style={{ paddingLeft: 36 }} />
+        </label>
+      )}
       {error && <p class="muted">Could not read the artifacts: {error}</p>}
       {!error && artifacts === null && <p class="skel">Reading what the agents wrote…</p>}
-      {artifacts?.length === 0 && <p class="muted">No agent has written a document yet. Ask one for an artifact from its conversations.</p>}
+      {artifacts?.length === 0 && <p class="muted">No agent has made anything yet. Ask one for an artifact from its conversations.</p>}
+      {artifacts !== null && artifacts.length > 0 && shown?.length === 0 && <p class="muted">Nothing matches “{q.trim()}”.</p>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {artifacts?.map((a) => <ArtifactRow key={`${a.issueId}:${a.key}`} a={a} canDelete={canDelete} onOpen={onOpen} onDeleted={onChanged} />)}
+        {shown?.map((a) => <ArtifactRow key={`${a.issueId}:${a.key}`} a={a} canDelete={canDelete} onOpen={onOpen} onDeleted={onChanged} />)}
       </div>
     </aside>
   );

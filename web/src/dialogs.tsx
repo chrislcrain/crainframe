@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
-  AgentNode, Answer, Artifact, Board, Card, Comment, Conversation, DocumentBody, Interaction, MessageDetail, TaskDetail,
+  AgentNode, Answer, Artifact, Attachment, Board, Card, Comment, Conversation, DocumentBody, Interaction, MessageDetail, TaskDetail,
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, icsFor } from './logic';
+import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, fileKind, icsFor, sizeLabel } from './logic';
 import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -672,15 +672,35 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
 // -------------------------------------------------------------- artifact ----
 
 /** A document an agent wrote, with a box to say what should change. */
+/** A file an agent made, shown as what it is: a picture, a PDF, text or
+ *  markdown read in place; anything else (and HTML, which is never run from
+ *  here) is offered as a download. */
+function FileView({ file }: { file: Attachment }) {
+  const t = file.contentType.split(';')[0].trim().toLowerCase();
+  const image = /^image\/(png|jpeg|gif|webp)$/.test(t), pdf = t === 'application/pdf';
+  const markdown = /markdown/.test(t) || /\.md$/i.test(file.name);
+  const texty = !file.isHtml && (markdown || t.startsWith('text/') || /json|csv/.test(t)) && file.byteSize <= 400_000;
+  const { data: text, error } = useLoad<string | null>(() => (texty ? fetch(file.url).then((r) => (r.ok ? r.text() : Promise.reject(new Error(`${r.status}`)))) : Promise.resolve(null)), `file:${file.id}`);
+  if (image) return <a href={file.url} target="_blank" rel="noreferrer"><img class="fileimg" src={file.url} alt={file.name} /></a>;
+  if (pdf) return <iframe class="filepdf" src={file.url} title={file.name} />;
+  if (texty) {
+    if (error) return <Err error={error} />;
+    if (text === null) return <p class="skel">Opening the file…</p>;
+    return markdown ? <div class="block doc"><Markdown text={text} /></div> : <pre class="block filetext">{text}</pre>;
+  }
+  return <p class="block">{fileKind(file.contentType, file.name)} files are not shown here. Download it to open it{file.isHtml ? '; a web page is never run from this app' : ''}.</p>;
+}
+
 export function ArtifactDialog({ artifact, onClose, onChanged }: { artifact: Artifact; onClose: () => void; onChanged: () => void }) {
-  const { data: doc, error: loadError } = useLoad<DocumentBody>(() => api.getDocument(artifact.issueId, artifact.key), `${artifact.issueId}:${artifact.key}`);
+  const file = artifact.file;
+  const { data: doc, error: loadError } = useLoad<DocumentBody | null>(() => (file ? Promise.resolve(null) : api.getDocument(artifact.issueId, artifact.key)), `${artifact.issueId}:${artifact.key}`);
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [sent, setSent] = useState(false);
   const { busy, error, asked, act } = useAct();
   const by = artifact.by?.name ?? 'the agent';
   const send = () => act(async () => {
-    const body = `Revision request for the \`${artifact.key}\` document (“${artifact.title}”):\n\n${text.trim()}`;
+    const body = `Revision request for the ${file ? `file \`${file.name}\`` : `\`${artifact.key}\` document (“${artifact.title}”)`}:\n\n${text.trim()}`;
     const r = await api.postWithFiles(artifact.issueId, body, files, artifact.by?.kind === 'agent' && artifact.by.id ? [artifact.by.id] : undefined);
     setText('');
     setFiles([]);
@@ -691,12 +711,13 @@ export function ArtifactDialog({ artifact, onClose, onChanged }: { artifact: Art
   return (
     <Dialog label={artifact.title} onClose={onClose}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
-        <span class="kicker" style={{ color: 'var(--acc)' }}>Artifact · {artifact.identifier}</span>
+        <span class="kicker" style={{ color: 'var(--acc)' }}>{file ? `${fileKind(file.contentType, file.name)} · ${sizeLabel(file.byteSize)}` : 'Artifact'} · {artifact.identifier}</span>
         <CloseX onClose={onClose} />
       </div>
       <h2>{artifact.title}</h2>
       <p class="meta" style={{ marginBottom: 16, display: 'flex', gap: 7, alignItems: 'center' }}><Chip agent={artifact.by} />By {by} · {ago(artifact.updatedAt)} · on “{artifact.issueTitle}”</p>
-      {!doc && !loadError && <p class="skel">Opening the document…</p>}
+      {file && <FileView file={file} />}
+      {!file && !doc && !loadError && <p class="skel">Opening the document…</p>}
       <Err error={loadError} />
       {doc && <div class="block doc"><Markdown text={doc.body} /></div>}
       <label class="lab" style={{ marginTop: 16 }}>Ask {by} for a revision
@@ -710,6 +731,7 @@ export function ArtifactDialog({ artifact, onClose, onChanged }: { artifact: Art
       <Err error={error} />
       <div class="foot" style={{ justifyContent: 'flex-end' }}>
         {doc && <a class="btn" href={doc.paperclipUrl} target="_blank" rel="noreferrer">Open in Paperclip<Icon name="out" /></a>}
+        {file && <a class="btn" href={file.url} download={file.name}>Download<Icon name="out" /></a>}
       </div>
     </Dialog>
   );

@@ -226,6 +226,30 @@ export function blurbOf(
   return 'All quiet. Polishing my antenna until something comes in.';
 }
 
+/** A short word for what a file is, from its type and name: PDF, Image, Sheet… */
+export function fileKind(contentType: string, name: string): string {
+  const t = contentType.toLowerCase(), ext = (/\.([a-z0-9]+)$/i.exec(name)?.[1] ?? '').toLowerCase();
+  if (t.startsWith('image/')) return 'Image';
+  if (t === 'application/pdf' || ext === 'pdf') return 'PDF';
+  if (/sheet|excel|csv/.test(t) || ['xlsx', 'xls', 'csv'].includes(ext)) return 'Sheet';
+  if (/presentation|powerpoint/.test(t) || ['pptx', 'ppt', 'key'].includes(ext)) return 'Slides';
+  if (/html/.test(t) || ['html', 'htm'].includes(ext)) return 'Web page';
+  if (/markdown/.test(t) || ext === 'md') return 'Markdown';
+  if (/word|document/.test(t) || ['docx', 'doc'].includes(ext)) return 'Document';
+  if (t.startsWith('text/') || /json/.test(t)) return 'Text';
+  if (t.startsWith('audio/')) return 'Audio';
+  if (t.startsWith('video/')) return 'Video';
+  return ext ? ext.toUpperCase() : 'File';
+}
+/** 1536 as "1.5 KB". */
+export const sizeLabel = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(n < 10240 ? 1 : 0)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+/** The artifacts a search finds: every word in the title, ticket, maker or kind. */
+export function searchArtifacts<T extends { title: string; identifier: string; issueTitle: string; by: { name: string } | null; file: { contentType: string; name: string } | null }>(list: T[], q: string): T[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return list;
+  return list.filter((a) => { const hay = `${a.title} ${a.identifier} ${a.issueTitle} ${a.by?.name ?? ''} ${a.file ? fileKind(a.file.contentType, a.file.name) : 'Document'}`.toLowerCase(); return words.every((w) => hay.includes(w)); });
+}
+
 // ---- a proposal's details ---------------------------------------------------
 
 export interface DetailRow { label: string; value: string }

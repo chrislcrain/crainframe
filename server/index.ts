@@ -12,7 +12,7 @@ import { createLive } from './live.js';
 import { createSettings } from './settings.js';
 import { createMessages, MessageError } from './messages.js';
 import { annotate, degraded, errorText, getLogger, httpObservability, metrics, setupObservability, type ObservedEnv } from './observability.js';
-import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipError, safeName, type UploadFile } from './paperclip.js';
+import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipError, safeName, type RawRecord, type UploadFile } from './paperclip.js';
 import { createRelay, RelayError } from './relay.js';
 import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
@@ -341,11 +341,15 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
 
   app.get('/api/board', async (c) => c.json(await loadBoard()));
 
-  // Documents agents wrote, newest change first.
+  // What agents made, newest change first: documents they wrote and files
+  // they attached. A file list that cannot be read leaves the documents.
   app.get('/api/artifacts', async (c) => {
-    const [agents, rows] = await Promise.all([names(), cache.get('artifacts', () => pc.listRecentDocuments(60))]);
+    const [agents, rows] = await Promise.all([names(), cache.get('artifacts', async () => {
+      const [docs, files] = await Promise.all([pc.listRecentDocuments(60), pc.listRecentFiles(60).catch((e: Error) => { degraded('artifact files', e); return [] as RawRecord[]; })]);
+      return [...docs, ...files];
+    })]);
     const artifacts = rows.map((r) => normalizeArtifact(r, agents)).filter((a): a is Artifact => a !== null)
-      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 40);
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 80);
     return c.json({ artifacts });
   });
 
@@ -379,6 +383,16 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   app.get('/api/tasks/:id', async (c) => {
     const body = await loadDetail(c.req.param('id'));
     return body ? c.json(body) : c.json({ error: 'not found' }, 404);
+  });
+
+  // Delete a file an agent attached, for good.
+  app.delete('/api/attachments/:id', async (c) => {
+    const id = c.req.param('id');
+    annotate(c, { action: 'delete_attachment' });
+    if (!UUID.test(id)) return c.json({ error: 'bad id' }, 400);
+    await pc.deleteAttachment(id);
+    cache.invalidate('artifacts');
+    return c.json({ ok: true });
   });
 
   // Delete an artifact: the document leaves its ticket in Paperclip, for

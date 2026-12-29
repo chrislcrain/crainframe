@@ -695,15 +695,23 @@ export const renderPins = (pins: string[]) =>
   `Pinned conversations in crainframe (ticket ids). Edited from crainframe.\n\n\`\`\`json\n${JSON.stringify({ pins }, null, 2)}\n\`\`\`\n`;
 
 export function normalizeArtifact(raw: RawRecord, names: AgentNames): Artifact | null {
-  const key = str(raw.key);
   const issueId = str(raw.issueId);
-  if (!key || !issueId || isHousekeepingKey(key)) return null;
   const issueTitle = str(raw.issueTitle) ?? '';
-  if (raw.originKind === 'routine_execution' || isRoutine(issueTitle) || isPlumbing(issueTitle)) return null;
+  if (!issueId || raw.originKind === 'routine_execution' || isRoutine(issueTitle) || isPlumbing(issueTitle)) return null;
+  // A file an agent attached: it has a name and no document key.
+  if (str(raw.originalFilename) && !str(raw.key)) {
+    const file = normalizeAttachment(raw), maker = str(raw.createdByAgentId);
+    return {
+      issueId, identifier: str(raw.identifier) ?? issueId.slice(0, 8), issueTitle, key: `file:${file.id}`,
+      title: file.name, by: maker ? actorOf(maker, null, names) : null, updatedAt: str(raw.createdAt), file,
+    };
+  }
+  const key = str(raw.key);
+  if (!key || isHousekeepingKey(key)) return null;
   const author = str(raw.updatedByAgentId) ?? str(raw.createdByAgentId) ?? str(raw.assigneeAgentId);
   return {
     issueId, identifier: str(raw.identifier) ?? issueId.slice(0, 8), issueTitle, key,
-    title: str(raw.title) ?? key, by: author ? actorOf(author, null, names) : null, updatedAt: str(raw.updatedAt),
+    title: str(raw.title) ?? key, by: author ? actorOf(author, null, names) : null, updatedAt: str(raw.updatedAt), file: null,
   };
 }
 

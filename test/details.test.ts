@@ -41,3 +41,35 @@ describe('a proposal\'s details', () => {
     expect(clockLabel('19:30', 'en-US')).toMatch(/^7:30\sPM$/);
   });
 });
+
+import { fileKind, searchArtifacts, sizeLabel } from '../web/src/logic';
+import { normalizeArtifact } from '../server/shape';
+
+describe('artifacts that are files', () => {
+  it('names a file by what it is', () => {
+    expect(fileKind('image/png', 'poster.png')).toBe('Image');
+    expect(fileKind('application/pdf', 'plan.pdf')).toBe('PDF');
+    expect(fileKind('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'budget.xlsx')).toBe('Sheet');
+    expect(fileKind('application/octet-stream', 'deck.pptx')).toBe('Slides');
+    expect(fileKind('text/markdown', 'notes.md')).toBe('Markdown');
+    expect(sizeLabel(1536)).toBe('1.5 KB');
+  });
+  it('reads an attached file as an artifact, by the agent that made it', () => {
+    const a = normalizeArtifact({ id: 'a1', issueId: 'i1', identifier: 'ACME-12', issueTitle: 'Poster for the fair', originalFilename: 'poster.png', contentType: 'image/png', byteSize: 2048, createdByAgentId: 'ag1', createdAt: '2030-01-01T00:00:00Z' }, { ag1: 'Maker' })!;
+    expect(a).toMatchObject({ key: 'file:a1', title: 'poster.png', identifier: 'ACME-12', updatedAt: '2030-01-01T00:00:00Z' });
+    expect(a.file).toMatchObject({ id: 'a1', contentType: 'image/png', url: '/api/attachments/a1' });
+    expect(a.by?.name).toBe('Maker');
+  });
+  it('leaves out the review copy Paperclip keeps of a registered file', () => {
+    expect(normalizeArtifact({ issueId: 'i1', issueTitle: 'Poster', key: 'artifact-review-123', title: 'Poster' }, {})).toBeNull();
+  });
+  it('searches by title, ticket, maker and kind', () => {
+    const list = [
+      { title: 'poster.png', identifier: 'ACME-12', issueTitle: 'Fair', by: { name: 'Maker' }, file: { contentType: 'image/png', name: 'poster.png' } },
+      { title: 'Plan', identifier: 'ACME-13', issueTitle: 'Trip', by: { name: 'Writer' }, file: null },
+    ];
+    expect(searchArtifacts(list, 'image maker').map((a) => a.title)).toEqual(['poster.png']);
+    expect(searchArtifacts(list, 'trip').map((a) => a.title)).toEqual(['Plan']);
+    expect(searchArtifacts(list, '  ')).toHaveLength(2);
+  });
+});

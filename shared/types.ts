@@ -442,6 +442,9 @@ export interface Artifact {
   title: string;
   by: Actor | null;
   updatedAt: string | null;
+  /** Set when the artifact is a file an agent attached (an image, a PDF, a
+   *  sheet) and not a document; its key is then `file:<id>`. */
+  file: Attachment | null;
 }
 
 export interface LiveParty {
