@@ -3,7 +3,7 @@ import type {
   AgentNode, Answer, Artifact, Board, Card, Comment, Conversation, DocumentBody, Interaction, MessageDetail, TaskDetail,
 } from '../../shared/types';
 import * as api from './api';
-import { kindOf } from './floor';
+import { kindLabel, kindOf } from './floor';
 import { ago, cardWhen, CHANNEL, icsFor } from './logic';
 import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot } from './ui';
 
@@ -117,7 +117,7 @@ export function CardDialog(p: CardProps) {
   return (
     <Dialog label={p.card.title} onClose={p.onClose} wide>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
-        <span class="kicker" style={{ color: k.tone }}>{k.label} · {p.card.identifier}</span>
+        <span class="kicker" style={{ color: k.tone }}>{kindLabel(p.board, p.card)} · {p.card.identifier}</span>
         <CloseX onClose={p.onClose} />
       </div>
       <h2>{p.card.title}</h2>
@@ -393,10 +393,16 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
           ) : t.description.trim() && <div class="block"><Markdown text={t.description} /></div>}
           </details>
           {m && (
-            <details class="more chatbox" open={pending.length === 0}>
+            <details class="more chatbox" open>
               <summary>{who} · {channel}{replied ? ' · you have written since this came up' : last ? ` · ${last.fromMe ? 'You' : last.sender}: ${last.text.length > 60 ? `${last.text.slice(0, 60)}…` : last.text} · ${ago(last.ts)}` : ''}</summary>
               <ThreadTail m={m} />
-              {draft && !replied && pending.length === 0 && <p class="block" style={{ marginTop: 8 }}><span class="ct">Suggested reply · draft {draft.revision}</span>{draft.text} <button class="chip" style={{ borderStyle: 'solid', marginLeft: 6 }} onClick={() => setReply(draft.text)}>Use and edit</button></p>}
+              {draft ? (
+                <div class="draft" style={{ marginTop: 8 }}>
+                  <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>Suggested reply</b><span style={{ color: '#929aaa' }}>draft {draft.revision} · {ago(draft.updatedAt)}{replied ? ' · you have already written here' : ''}</span></div>
+                  <p>{draft.text}</p>
+                  <button class="chip" style={{ borderStyle: 'solid' }} onClick={() => setReply(draft.text)}>Use and edit</button>
+                </div>
+              ) : <p class="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>{m.draft?.noReply ? m.draft.text : 'No suggested reply yet. Write your own below, or with the action.'}</p>}
               <label class="lab" style={{ marginTop: 8 }}>Write to {who}
                 <textarea class="fld" rows={2} value={reply} disabled={!m.sendable} onInput={(e) => { setReply(e.currentTarget.value); setSending(false); }} placeholder={m.sendable ? `Message ${who} on ${channel}` : m.sendBlockedReason ?? ''} />
               </label>

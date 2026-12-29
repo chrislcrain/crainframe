@@ -7,6 +7,16 @@ import { Chip, Icon, Robot } from './ui';
 const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b' };
 /** A card's kind, as this instance defines it. */
 export const kindOf = (board: Pick<Board, 'kinds'>, c: Card): KindDef => board.kinds.find((k) => k.key === c.kind) ?? FALLBACK_KIND;
+/** The reply kind a card also belongs to: one of another kind whose ticket
+ *  carries a message thread (a plan raised in a chat is a calendar entry and
+ *  a reply owed). null for a plain card. */
+export const alsoReply = (board: Pick<Board, 'kinds'>, c: Card): KindDef | null =>
+  (c.flow !== 'reply' && c.channel ? board.kinds.find((k) => k.flow === 'reply') ?? null : null);
+/** A card's kind as it reads: "Calendar", or "Calendar + Reply". */
+export const kindLabel = (board: Pick<Board, 'kinds'>, c: Card): string => {
+  const also = alsoReply(board, c);
+  return also ? `${kindOf(board, c).label} + ${also.label}` : kindOf(board, c).label;
+};
 
 /** What an agent's line under its name says: what it is doing in the event
  *  on screen, that a run is going, or its Paperclip status. */
@@ -109,9 +119,11 @@ export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => vo
   }, [cards]);
   const mine = agent && asking.some(([id]) => id === agent) ? cards.filter((c) => c.agent?.id === agent) : cards;
   const waiting = mine.filter((c) => !c.stalled), stalled = mine.filter((c) => c.stalled);
-  const count = (k: string) => waiting.filter((c) => c.kind === k).length;
+  // A card of two kinds is found under either.
+  const isOf = (c: Card, k: string) => c.kind === k || alsoReply(board, c)?.key === k;
+  const count = (k: string) => waiting.filter((c) => isOf(c, k)).length;
   const active = filter === 'all' || filter === 'stalled' || kinds.some((k) => k.key === filter) ? filter : 'all';
-  const shown = active === 'all' ? waiting : active === 'stalled' ? stalled : waiting.filter((c) => c.kind === active);
+  const shown = active === 'all' ? waiting : active === 'stalled' ? stalled : waiting.filter((c) => isOf(c, active));
   const chip = (f: string, label: string, n: number, icon?: KindDef['icon'], tone?: string) => (
     <button class="chip" key={f} aria-pressed={active === f} onClick={() => setFilter(f)}>
       {icon && <Icon name={icon} style={{ color: tone }} />}{label} <span>{n}</span>
@@ -140,7 +152,7 @@ export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => vo
             <button class="card" key={c.id} onClick={() => onOpen(c)}>
               <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: k.tone, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase' }}>
-                  <Icon name={k.icon} />{c.stalled ? 'Stalled' : k.label}
+                  <Icon name={k.icon} />{c.stalled ? 'Stalled' : kindLabel(board, c)}
                 </span>
                 <span style={{ color: '#929aaa' }}>{cardWhen(c)}</span>
               </span>
