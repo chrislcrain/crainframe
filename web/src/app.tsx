@@ -196,7 +196,7 @@ export function App() {
               : <p class="skel">Reading Paperclip…</p>}
           </main>
         )}
-        {board && home && <Home board={board} artifactCount={artifacts?.length ?? null} recent={live.recent} event={live.current} running={live.running} go={go} onAgent={(id) => setOpen({ type: 'agent', id, convo: null })} />}
+        {board && home && <Home board={board} recent={live.recent} event={live.current} running={live.running} go={go} onAgent={(id) => setOpen({ type: 'agent', id, convo: null })} />}
         {board && !home && (
           <Floor
             board={board} artifacts={artifacts} artifactsError={artifactsError} feed={live.feed} current={live.current} running={live.running}

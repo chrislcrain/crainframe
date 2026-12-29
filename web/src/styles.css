@@ -229,3 +229,20 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .drows dt{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#929aaa}.drows dd{margin:0;font-size:13.5px;line-height:1.5;color:#d5d9e2;min-width:0}
 .drows dd p{margin:0}
 @media (max-width:560px){.event-g{grid-template-columns:1fr 1fr}.event-g>:first-child{grid-column:1/-1}.drows>div{grid-template-columns:1fr;gap:2px}}
+.tiles{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+/* A phone's home is one fixed screen: nothing scrolls, so a finger dragged
+   across it only stirs the stars. */
+@media (max-width:767px){
+  .app.home,.app.home .shell{height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none}
+  .app.home .shell{flex-direction:column;flex-wrap:nowrap}
+  .app.home main{flex:1;min-height:0;padding:8px 8px 10px;display:flex}
+  .app.home .hero{min-height:0;padding:18px 16px 14px;gap:10px;border-radius:22px;touch-action:none;-webkit-user-select:none;user-select:none}
+  .app.home .brand{gap:10px;margin-bottom:14px}
+  .app.home .brand img:first-child{height:clamp(64px,13dvh,120px)}
+  .app.home .brand img:last-child{height:clamp(17px,3dvh,28px)}
+  .app.home .hello h1{margin:8px 0 14px!important}
+  .tiles{grid-template-columns:repeat(3,1fr);gap:8px;margin-right:74px}
+  .tiles .tile{padding:10px 11px;border-radius:14px;gap:3px;min-width:0}
+  .tiles .tile .sub{display:none}
+  .tiles .tile .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}

@@ -96,7 +96,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       g.clearRect(0, 0, W, H);
       const wide = W > 820, sec = t / 1000, dim = wide ? 1 : 0.55;
       // The disc keeps its own angle; the pointer only moves the stars near it.
-      const cx = W * (wide ? 0.56 : 0.5), cy = H * (wide ? 0.47 : 0.42);
+      const cx = W * (wide ? 0.56 : 0.5), cy = H * (wide ? 0.47 : 0.66);
       const R = Math.min(W * 0.43, H * 0.66), tilt = 0.46, rot = -0.42, cr = Math.cos(rot), sr = Math.sin(rot);
       const at = (r: number, th: number, z = 0): [number, number] => { const x = Math.cos(th) * r * R, y = Math.sin(th) * r * R * tilt - z * R; return [cx + x * cr - y * sr, cy + x * sr + y * cr]; };
       const mx = moving && L.mouse ? L.mouse[0] : -9999, my = moving && L.mouse ? L.mouse[1] : -9999, REACH = 150;
@@ -235,8 +235,8 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
   return <canvas ref={cv} role="img" aria-label={`A turning galaxy that ripples like water. ${core?.name ?? 'The lead agent'} sits at the core and ${names.join(', ')} orbit it, with light passing between them when one hands work to another. Click an agent to see what it has been doing.`} />;
 }
 
-export function Home({ board, artifactCount, recent, event, running, go, onAgent }: {
-  board: Board; artifactCount: number | null; recent: LiveEvent[]; event: LiveEvent | null; running: Set<string>; go: (path: string) => void; onAgent: (id: string) => void;
+export function Home({ board, recent, event, running, go, onAgent }: {
+  board: Board; recent: LiveEvent[]; event: LiveEvent | null; running: Set<string>; go: (path: string) => void; onAgent: (id: string) => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -279,10 +279,9 @@ export function Home({ board, artifactCount, recent, event, running, go, onAgent
           <h1 style={{ margin: '14px 0 22px', fontSize: 'clamp(30px, 3.4vw, 46px)', letterSpacing: '-.05em', fontWeight: 600, lineHeight: 1.15 }}>{hello}{board.owner ? `, ${board.owner}` : ''}<span style={{ color: '#ff3b3f' }}>.</span></h1>
           <a class="go" {...link('/agents')}>Open the floor<Icon name="right" /></a>
         </div>
-        <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
+        <div class="tiles">
           <a class="tile" {...link('/agents')}><span class="cap">Agents on</span><span class="num">{on}<span style={{ fontSize: 18, color: '#929aaa' }}> / {board.agents.length}</span></span><span class="sub">{running.size ? `${running.size} running right now` : 'All idle right now'}</span></a>
           <a class="tile" {...link('/agents#needs')}><span class="cap">Waiting on you</span><span class="num">{waiting.length}</span><span class="sub">{board.kinds.map((k) => `${by(k.key)} ${k.label.toLowerCase()}`).join(' · ')}</span></a>
-          <a class="tile" {...link('/agents#artifacts')}><span class="cap">Artifacts</span><span class="num">{artifactCount ?? '…'}</span><span class="sub">Documents the agents wrote recently</span></a>
           <a class="tile" {...link('/agents')}><span class="cap">Conversations</span><span class="num">{open}</span><span class="sub">Open with an agent</span></a>
         </div>
       </section>
