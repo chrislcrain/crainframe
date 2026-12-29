@@ -41,7 +41,8 @@ function sprite(col: string): HTMLCanvasElement {
 /**
  * The galaxy: a wide disc that turns and swells like water, the lead agent
  * at the core and every other agent in orbit. Waves of light roll out from
- * the core; the pointer parts the stars near it and, on a click, drops a ripple. Light crosses between two agents only when Paperclip's log
+ * the core; the pointer parts the stars near it and, on a click, drops a ripple. Picking an agent holds every agent in place until it is
+ * let go. Light crosses between two agents only when Paperclip's log
  * says one just acted on the other's work. Under reduced motion it is one
  * still frame that ignores the pointer.
  */
@@ -51,7 +52,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
 }) {
   const cv = useRef<HTMLCanvasElement>(null);
   const live = useRef({
-    pulses: [] as Pulse[], ripples: [] as Ripple[], running, orbs: [] as Orb[], core: null as AgentNode | null, t: 0,
+    pulses: [] as Pulse[], ripples: [] as Ripple[], running, orbs: [] as Orb[], core: null as AgentNode | null, t: 0, orbT: 0,
     mouse: null as [number, number] | null, pos: new Map<string, [number, number]>(), hover: null as string | null, selected, redraw: () => {},
   });
   live.current.running = running;
@@ -81,6 +82,9 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
     const draw = (t: number, moving: boolean) => {
       const el = cv.current;
       if (!el) return;
+      // The agents' own clock: it stops while one of them is picked, so the
+      // blurb has something still to point at. The stars keep turning.
+      if (!moving) L.orbT = t; else if (!L.selected) L.orbT += Math.min(100, Math.max(0, t - L.t));
       L.t = t;
       const dpr = Math.min(window.devicePixelRatio || 1, 2), W = el.clientWidth, H = el.clientHeight;
       if (!W || !H) return;
@@ -164,7 +168,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       glow(cx, cy, R * 0.12 * busy(L.core?.id) * beat, '#cfe6ff', 4);
       g.strokeStyle = '#cfe6ff66'; g.lineWidth = 1;
       for (let k = 0; k < 3; k++) { g.beginPath(); g.ellipse(cx, cy, R * 0.075, R * 0.028, sec * 0.5 + k * 1.047, 0, 6.283); g.stroke(); }
-      const pos = new Map<string, [number, number]>(L.orbs.map((o) => [o.id, at(o.r, o.th + sec * o.w)]));
+      const pos = new Map<string, [number, number]>(L.orbs.map((o) => [o.id, at(o.r, o.th + (L.orbT / 1000) * o.w)]));
       if (L.core) pos.set(L.core.id, [cx, cy]);
       L.pos = pos;
       L.orbs.forEach((o, i) => { const p = pos.get(o.id)!; glow(p[0], p[1], (24 + 6 * Math.sin(sec * 1.3 + i)) * busy(o.id), o.c, 3); });
