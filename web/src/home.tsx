@@ -270,8 +270,8 @@ export function Home({ board, artifactCount, recent, event, running, go, onAgent
         )}
         <div class="hello" style={{ position: 'relative', maxWidth: 460 }}>
           <div class="brand">
-            <img src="/logo-mark.png" alt="" />
-            <img src="/logo-word.png" alt="Crainframe" />
+            <img src="/mark.png" alt="" />
+            <img src="/wordmark.png" alt="Crainframe" />
           </div>
           <p style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace", fontSize: 'clamp(40px, 5vw, 64px)', letterSpacing: '-.03em', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</p>
           <h1 style={{ margin: '14px 0 22px', fontSize: 'clamp(30px, 3.4vw, 46px)', letterSpacing: '-.05em', fontWeight: 600, lineHeight: 1.15 }}>{hello}{board.owner ? `, ${board.owner}` : ''}<span style={{ color: '#ff3b3f' }}>.</span></h1>

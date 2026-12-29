@@ -124,7 +124,7 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
           </div>
         </div>
       )}
-      <button class="bub" aria-label={`Talk to ${name}`} aria-expanded={open} onClick={toggle}><img src="/logo-mark.png" alt="" style={{ width: 46, height: 36, objectFit: 'contain' }} /></button>
+      <button class="bub" aria-label={`Talk to ${name}`} aria-expanded={open} onClick={toggle}><img src="/mark.png" alt="" style={{ width: 46, height: 36, objectFit: 'contain' }} /></button>
     </div>
   );
 }
@@ -178,8 +178,8 @@ export function App() {
       <div class={`shell${open ? ' dim' : ''}`} aria-hidden={open ? true : undefined}>
         <nav class="rail" aria-label="Crainframe" style={{ width: side ? 208 : 68 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 0 14px 2px' }}>
-            <img src="/logo-mark.png" alt="Crainframe" style={{ width: 40, height: 31, objectFit: 'contain', flex: 'none' }} />
-            {side && <img src="/logo-word.png" alt="" style={{ height: 15 }} />}
+            <img src="/mark.png" alt="Crainframe" style={{ width: 40, height: 31, objectFit: 'contain', flex: 'none' }} />
+            {side && <img src="/wordmark.png" alt="" style={{ height: 15 }} />}
           </div>
           {nav('/', 'Home', 'home')}
           {nav('/agents', 'Agents', 'org')}
