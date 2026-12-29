@@ -101,6 +101,15 @@ a.tile:hover,button.tile:hover{border-color:#ffffff4d;transform:translateY(-2px)
 .sub{font-size:12px;color:#929aaa;line-height:1.45}
 .go{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border-radius:14px;background:var(--acc);color:#061019;font-size:14px;font-weight:650}.go:hover{color:#061019;filter:brightness(1.12)}
 
+/* a text box that tags agents with @ */
+.mbox{position:relative;display:block;flex:1;min-width:0}.mbox textarea{display:block;width:100%;box-sizing:border-box}
+.mmenu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:60;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:100%;padding:6px;border-radius:14px;border:1px solid #ffffff26;background:#0d1119f7;box-shadow:0 18px 50px #000000b3;animation:fdin .18s cubic-bezier(.16,1,.3,1)}
+.mmenu button{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border:0;border-radius:9px;background:none;color:#e8eaf0;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.mmenu button[aria-selected=true]{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.mnote{display:block;margin-top:6px;font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--acc)}
+.say .mnote{margin:0;padding:0 14px 8px}
+@media (prefers-reduced-motion:reduce){.mmenu{animation:none}}
+
 /* chief of staff bubble */
 .cos{position:fixed;right:24px;bottom:24px;z-index:40;box-sizing:border-box;width:min(440px,calc(100vw - 32px));display:flex;flex-direction:column;align-items:flex-end;gap:12px;pointer-events:none}
 .cos-panel{pointer-events:auto;box-sizing:border-box;width:100%;padding:16px;border-radius:26px;border:1px solid #ffffff26;background:#0a0d14f5;box-shadow:0 24px 70px #000000b3;animation:fdin .3s cubic-bezier(.16,1,.3,1)}

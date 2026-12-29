@@ -51,6 +51,9 @@ export async function postWithFiles(id: string, body: string, files: File[], toA
   return postComment(id, text, ids, toAgentIds);
 }
 
+/** What to say when the words landed but a tagged agent was not woken. */
+export const notWoken = (r: { wakeError?: string | null }) => (r.wakeError ? `It is on the ticket, but a tagged agent was not woken (${r.wakeError}).` : null);
+
 export type ChatKind = 'message' | 'task' | 'artifact';
 /** A new ticket assigned to the agent: a message, a task, or a request for a document. */
 export const startChat = (agentId: string, body: string, files: File[] = [], kind: ChatKind = 'message') => {
@@ -59,7 +62,7 @@ export const startChat = (agentId: string, body: string, files: File[] = [], kin
   form.append('body', body);
   form.append('kind', kind);
   for (const f of files) form.append('file', f, f.name);
-  return upload<{ id: string; identifier: string | null }>('/api/chats', form);
+  return upload<{ id: string; identifier: string | null; wakeError?: string | null }>('/api/chats', form);
 };
 
 export const dismiss = (id: string, reason: string) => post<unknown>(`/api/tasks/${id}/dismiss`, { reason });

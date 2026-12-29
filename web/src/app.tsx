@@ -5,7 +5,7 @@ import { AgentDialog, ArtifactDialog, CardDialog } from './dialogs';
 import { Floor } from './floor';
 import { Home } from './home';
 import { chiefOf, applyBoardLooks } from './logic';
-import { Icon } from './ui';
+import { Icon, MentionBox } from './ui';
 
 const FEED = 6;
 /** Events remembered for "what did this agent last do". */
@@ -94,7 +94,8 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
       const out = await api.startChat(chief.id, text, files);
       type('');
       setFiles([]);
-      setNote({ ok: true, text: `Sent${out.identifier ? ` as ${out.identifier}` : ''}. It is the newest conversation with ${name}.`, id: out.id });
+      const asleep = api.notWoken(out);
+      setNote({ ok: !asleep, text: `Sent${out.identifier ? ` as ${out.identifier}` : ''}. ${asleep ?? `It is the newest conversation with ${name}.`}`, id: out.id });
     } catch (e) {
       setNote({ ok: false, text: (e as Error).message });
     } finally {
@@ -107,9 +108,10 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
         <div class="cos-panel" role="group" aria-label={name}>
           <p style={{ margin: '0 4px 12px', fontSize: 13, color: '#b3b9c6' }}><b style={{ color: '#e8eaf0', fontWeight: 600 }}>{name}</b> · say anything</p>
           <div class="say">
-            <textarea
-              aria-label={`Say anything to ${name}`} rows={3} value={text} placeholder={`Say anything to ${name}`}
-              onInput={(e) => type(e.currentTarget.value)}
+            <MentionBox
+              agents={board?.agents ?? []} skip={chief?.id}
+              aria-label={`Say anything to ${name}`} rows={3} value={text} placeholder={`Say anything to ${name}. @ tags another agent.`}
+              onInput={type}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
             />
             <label class="clip"><input type="file" multiple aria-label="Attach files" onChange={(e) => { const el = e.currentTarget; setFiles([...files, ...Array.from(el.files ?? [])]); el.value = ''; }} /><Icon name="clip" size={20} /></label>

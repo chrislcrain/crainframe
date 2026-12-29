@@ -1,5 +1,6 @@
 import type { ComponentChildren, JSX } from 'preact';
-import { useEffect, useRef } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import { mentionChoices, mentionedAgents, mentionQuery, type Named } from '../../shared/mentions';
 import { colorOf, initialsOf, lookOf, rigOf, seedOf } from './logic';
 import { md } from './markdown';
 
@@ -152,3 +153,61 @@ export function Bubble({ who, side, text, markdown, when, children }: {
 export const Markdown = ({ text, class: cls }: { text: string; class?: string }) => <div class={`md ${cls ?? ''}`} dangerouslySetInnerHTML={{ __html: md(text) }} />;
 
 export const Err = ({ error }: { error: string | null }) => (error ? <p class="err" role="alert">{error}</p> : null);
+
+/** A text box that tags agents. Typing `@` offers the agents by name (arrow
+ *  keys and Enter or Tab to pick, Escape to dismiss); a line under the box
+ *  says who the message will bring in. `skip` is the agent the message
+ *  already goes to, who needs no tag. Every other textarea attribute passes
+ *  through. */
+export function MentionBox<T extends Named & { color?: string | null }>({ agents, skip, value, onInput, onKeyDown, ...rest }: {
+  agents: T[]; skip?: string | null; value: string; onInput: (v: string) => void; onKeyDown?: (e: KeyboardEvent) => void;
+  class?: string; rows?: number; placeholder?: string; 'aria-label'?: string;
+}) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [menu, setMenu] = useState<{ at: number; query: string } | null>(null);
+  const [pick, setPick] = useState(0);
+  const others = agents.filter((a) => a.id !== skip);
+  const choices = menu ? mentionChoices(menu.query, others) : [];
+  const tagged = mentionedAgents(value, others);
+  const look = () => {
+    const el = box.current;
+    setMenu(el && el.selectionStart === el.selectionEnd ? mentionQuery(el.value, el.selectionStart) : null);
+    setPick(0);
+  };
+  const choose = (a: T) => {
+    const el = box.current;
+    if (!el || !menu) return;
+    const head = `${value.slice(0, menu.at)}@${a.name} `;
+    onInput(head + value.slice(el.selectionStart).replace(/^ /, ''));
+    setMenu(null);
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(head.length, head.length); });
+  };
+  const key = (e: KeyboardEvent) => {
+    if (choices.length) {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick((pick + (e.key === 'ArrowDown' ? 1 : choices.length - 1)) % choices.length); return; }
+      if ((e.key === 'Enter' && !e.metaKey && !e.ctrlKey) || e.key === 'Tab') { e.preventDefault(); e.stopPropagation(); choose(choices[Math.min(pick, choices.length - 1)]); return; }
+      // Escape closes the list of names, not the pop-up around it.
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setMenu(null); return; }
+    }
+    onKeyDown?.(e);
+  };
+  return (
+    <span class="mbox">
+      <textarea
+        {...rest} ref={box} value={value} aria-autocomplete="list" aria-expanded={choices.length > 0}
+        onInput={(e) => { onInput(e.currentTarget.value); look(); }} onKeyDown={key} onClick={look} onBlur={() => setMenu(null)}
+      />
+      {choices.length > 0 && (
+        <span class="mmenu" role="listbox" aria-label="Agents">
+          {choices.map((a, i) => (
+            // mousedown, so the box keeps its focus and its caret.
+            <button type="button" key={a.id} role="option" aria-selected={i === pick} onMouseDown={(e) => { e.preventDefault(); choose(a); }} onMouseEnter={() => setPick(i)}>
+              <Chip agent={a} size={22} />{a.name}
+            </button>
+          ))}
+        </span>
+      )}
+      {tagged.length > 0 && <span class="mnote" role="status">Brings in {tagged.map((a) => a.name).join(', ')}.</span>}
+    </span>
+  );
+}

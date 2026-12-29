@@ -18,6 +18,7 @@ import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
   addressComment, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
 } from './shape.js';
+import { mentionedAgents } from '../shared/mentions.js';
 
 /**
  * crainframe server: a thin backend for the page. Reads fan out to Paperclip
@@ -96,6 +97,9 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
 
   const agentRows = () => cache.get('agents:raw', () => pc.listAgents());
   const names = () => cache.get('agents', async () => agentNames(await agentRows()));
+  /** The ids of the agents tagged with `@` in something a person typed. */
+  const mentioned = (text: string, agents: Record<string, string>) =>
+    mentionedAgents(text, Object.entries(agents).map(([id, name]) => ({ id, name }))).map((a) => a.id);
   // Closed tickets are only ever shown for the last week, so only that week
   // is read. The cutoff is rounded to the hour; loadList trims to the minute.
   const closedSince = (now = Date.now()) => new Date(Math.floor(now / 3600e3) * 3600e3 - CLOSED_WINDOW_DAYS * 86400e3);
@@ -459,11 +463,32 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     return c.json(await messages.send(c.req.param('id'), body));
   });
 
-  // A comment, optionally addressed to agents (`toAgentIds`): it goes on the
-  // ticket as `@<Agent>, @<Other>: <text>` (so every agent reading the thread
-  // knows whom it is for), and each addressee is woken on this ticket. The
-  // assignee is woken by Paperclip for any comment, so it needs no wake, and
-  // a comment for the assignee alone needs no address.
+  /** Wake each agent on a ticket. What was written is already in Paperclip, so
+   *  a wake that fails is reported, not thrown: the page says so once, and
+   *  nothing else would. */
+  const wakeAll = async (c: Parameters<typeof annotate>[0], wake: string[], issueId: string, commentId: string | null, ticket: string) => {
+    const failed: string[] = [];
+    if (!wake.length) return failed;
+    const agents = await names();
+    for (const a of wake) {
+      let err: string | null = null;
+      await pc.wakeAgent(a, issueId, commentId).catch((e: Error) => { err = e.message; });
+      metrics.agentWakes.inc({ outcome: err ? 'error' : 'ok' });
+      if (err) {
+        failed.push(`${agents[a] ?? 'agent'}: ${err}`);
+        log.warn({ ticket, agent_id: a, error: errorText(err) }, 'written, but the addressed agent was not woken');
+      }
+    }
+    annotate(c, { wake: failed.length ? 'failed' : 'ok' });
+    return failed;
+  };
+
+  // A comment, optionally for agents other than the assignee. They are named
+  // two ways: `@Agent` typed in the text, or `toAgentIds` from the page (a
+  // revision request knows its author). Each one is woken on this ticket.
+  // Agents named only by id are put in front as `@<Agent>: <text>`, so every
+  // agent reading the thread knows whom it is for. The assignee is woken by
+  // Paperclip for any comment, so it needs no wake and no address.
   app.post('/api/tasks/:id/comments', async (c) => {
     const id = c.req.param('id');
     annotate(c, { action: 'comment', ticket: id });
@@ -473,36 +498,29 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     if (ids.length > MAX_FILES || !ids.every((x) => typeof x === 'string' && UUID.test(x))) return c.json({ error: 'bad attachmentIds' }, 400);
     let text = body.trim();
     let wake: string[] = [];
+    let to: string[] = [];
     if (toAgentIds !== undefined && toAgentIds !== null) {
       if (!Array.isArray(toAgentIds) || toAgentIds.length > MAX_ADDRESSEES || !toAgentIds.every((x) => typeof x === 'string' && UUID.test(x))) {
         return c.json({ error: 'bad toAgentIds' }, 400);
       }
-      const to = [...new Set(toAgentIds as string[])];
-      const [issue, agents] = await Promise.all([pc.getIssue(id), names()]);
-      if (!issue) return c.json({ error: 'not found' }, 404);
+      to = [...new Set(toAgentIds as string[])];
+    }
+    if (to.length || text.includes('@')) {
+      const agents = await names();
       if (!to.every((a) => agents[a])) return c.json({ error: 'no such agent' }, 400);
-      wake = to.filter((a) => a !== issue.assigneeAgentId);
-      if (wake.length) text = addressComment(to.map((a) => agents[a]), text);
+      const tagged = mentioned(text, agents);
+      if (to.length || tagged.length) {
+        const issue = await pc.getIssue(id);
+        if (!issue) return c.json({ error: 'not found' }, 404);
+        const unnamed = to.filter((a) => !tagged.includes(a));
+        wake = [...new Set([...to, ...tagged])].filter((a) => a !== issue.assigneeAgentId).slice(0, MAX_ADDRESSEES);
+        if (unnamed.some((a) => wake.includes(a))) text = addressComment(unnamed.map((a) => agents[a]), text);
+      }
     }
     annotate(c, { chars: text.length, attachments: ids.length, addressed: wake.length });
     const out = await pc.createComment(id, text, ids as string[]);
-    // A comment that is on the ticket but whose addressee was not woken: the
-    // page says so once, and nothing else would.
-    const failed: string[] = [];
-    if (wake.length) {
-      const issueId = String(out.issueId ?? (await pc.getIssue(id))?.id ?? id);
-      const agents = await names();
-      for (const a of wake) {
-        let err: string | null = null;
-        await pc.wakeAgent(a, issueId, typeof out.id === 'string' ? out.id : null).catch((e: Error) => { err = e.message; });
-        metrics.agentWakes.inc({ outcome: err ? 'error' : 'ok' });
-        if (err) {
-          failed.push(`${agents[a] ?? 'agent'}: ${err}`);
-          log.warn({ ticket: id, agent_id: a, error: errorText(err) }, 'comment posted but the addressed agent was not woken');
-        }
-      }
-      annotate(c, { wake: failed.length ? 'failed' : 'ok' });
-    }
+    const issueId = wake.length ? String(out.issueId ?? (await pc.getIssue(id))?.id ?? id) : id;
+    const failed = await wakeAll(c, wake, issueId, typeof out.id === 'string' ? out.id : null, id);
     const wakeError = failed.length ? failed.join('; ') : null;
     await afterWrite(id);
     return c.json({ ...out, wakeError });
@@ -572,7 +590,8 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   // message is the description, its first line the title. Assigning wakes it.
   // Files ride along as multipart: the issue is created, the files uploaded
   // to it, then one comment binds them (and wakes the agent again, in case
-  // its first run started before they landed).
+  // its first run started before they landed). `@Agent` in the message
+  // brings that agent in as well.
   app.post('/api/chats', async (c) => {
     annotate(c, { action: 'chat_create' });
     const multi = (c.req.header('content-type') ?? '').startsWith('multipart/');
@@ -596,7 +615,12 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
       for (const f of files) ids.push(String((await pc.uploadAttachment(id, f)).id));
       await pc.createComment(id, `Attached ${files.length === 1 ? 'a file' : `${files.length} files`}: ${files.map((f) => f.name).join(', ')}`, ids);
     }
-    return c.json({ id, identifier: typeof out.identifier === 'string' ? out.identifier : null });
+    // Other agents tagged in the message are woken on the new ticket; the
+    // one it is assigned to is woken by the assignment.
+    const tagged = text.includes('@') ? mentioned(text, await names()).filter((a) => a !== agentId).slice(0, MAX_ADDRESSEES) : [];
+    annotate(c, { addressed: tagged.length });
+    const failed = id ? await wakeAll(c, tagged, id, null, id) : [];
+    return c.json({ id, identifier: typeof out.identifier === 'string' ? out.identifier : null, wakeError: failed.length ? failed.join('; ') : null });
   });
 
   app.post('/api/tasks/:id/interactions/:iid/respond', async (c) => {

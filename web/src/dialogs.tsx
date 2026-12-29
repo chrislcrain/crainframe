@@ -5,16 +5,21 @@ import type {
 import * as api from './api';
 import { kindOf } from './floor';
 import { ago, cardWhen, CHANNEL, icsFor } from './logic';
-import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, Robot } from './ui';
+import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot } from './ui';
 
-/** Run one write: a busy flag, and the error on screen if it fails. */
+/** Run one write: a busy flag, and the error on screen if it fails. A write
+ *  that landed but left a tagged agent asleep says so the same way. */
 function useAct() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setError(null);
-    try { await fn(); return true; } catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
+    try {
+      const r = await fn();
+      if (r && typeof r === 'object') setError(api.notWoken(r as { wakeError?: string | null }));
+      return true;
+    } catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
   };
   return { busy, error, act, setError };
 }
@@ -156,11 +161,11 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
         <>
           <Comments comments={m.comments} empty="Nothing said to the agent about this one yet." />
           <label class="lab">Tell {card.agent?.name ?? 'the agent'} how to change the draft
-            <textarea class="fld" rows={3} value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder="Shorter. Say Sunday works too." />
+            <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={3} value={note} onInput={setNote} placeholder="Shorter. Say Sunday works too. @ tags another agent." />
           </label>
           <Files files={files} onChange={setFiles}>
             <button class="sec" style={{ marginLeft: 'auto' }} disabled={busy || (!note.trim() && !files.length)}
-              onClick={() => act(async () => { await api.postWithFiles(card.id, note, files); setNote(''); setFiles([]); await reload(); })}>Send to {card.agent?.name ?? 'Agent'}<Icon name="right" /></button>
+              onClick={() => act(async () => { const r = await api.postWithFiles(card.id, note, files); setNote(''); setFiles([]); await reload(); return r; })}>Send to {card.agent?.name ?? 'Agent'}<Icon name="right" /></button>
           </Files>
         </>
       )}
@@ -252,7 +257,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const done = () => { onChanged(); onClose(); };
   const s = t?.sections;
   const labelled = s && (s.whatChanged || s.whyItMatters || s.proposedAction);
-  const say = () => act(async () => { await api.postWithFiles(card.id, note, files); setNote(''); setFiles([]); await reload(); });
+  const say = () => act(async () => { const r = await api.postWithFiles(card.id, note, files); setNote(''); setFiles([]); await reload(); return r; });
   const finish = () => act(async () => {
     if (files.length) await api.postWithFiles(card.id, note, files);
     await api.markDone(card.id, files.length ? '' : note);
@@ -294,7 +299,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             </details>
           )}
           <label class="lab" style={{ marginTop: 12 }}>{cal ? 'Change something first, or leave a note' : 'Note for the ticket, optional'}
-            <textarea class="fld" rows={2} value={note} onInput={(e) => setNote(e.currentTarget.value)} placeholder={cal ? 'Make it 8 instead of 7:30' : 'Anything the agent should know about how it went'} />
+            <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Anything the agent should know about how it went. @ tags another agent.'} />
           </label>
           <Files files={files} onChange={setFiles} />
         </>
@@ -405,18 +410,20 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
   const pending = t?.interactions.some((i) => i.status === 'pending');
   const send = () => act(async () => {
     setMade(null);
+    let woke: { wakeError?: string | null } = {};
     if (convo && mode === 'message') {
       // The agent is the assignee, so the comment wakes it.
-      await api.postWithFiles(convo.id, text, files);
+      woke = await api.postWithFiles(convo.id, text, files);
       await reload();
     } else {
-      const out = await api.startChat(agent.id, text, files, mode);
+      const out = woke = await api.startChat(agent.id, text, files, mode);
       await onChanged();
       if (convo) setMade(`${mode === 'artifact' ? 'Asked' : 'Created'} as ${out.identifier ?? 'a new ticket'}. It is the newest conversation with ${agent.name}.`);
       else onOpen(out.id);
     }
     setText('');
     setFiles([]);
+    return woke;
   });
   return (
     <>
@@ -445,7 +452,7 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
       <div role="group" aria-label="What to send" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
         {MODES.map((x) => <button key={x.id} class="chip" aria-pressed={mode === x.id} onClick={() => setMode(x.id)}>{x.label}</button>)}
       </div>
-      <textarea class="fld" rows={3} aria-label={m.ph} value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder={m.ph} />
+      <MentionBox agents={board.agents} skip={agent.id} class="fld" rows={3} aria-label={m.ph} value={text} onInput={setText} placeholder={`${m.ph}${mode === 'message' ? '. @ tags another agent.' : ''}`} />
       <Files files={files} onChange={setFiles}>
         <button class="btn" style={{ marginLeft: 'auto' }} disabled={busy || board.readOnly || (!text.trim() && !files.length)} onClick={() => void send()}>{busy ? 'Sending…' : m.send}<Icon name="right" /></button>
       </Files>
