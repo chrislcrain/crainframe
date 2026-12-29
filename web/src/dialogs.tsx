@@ -87,7 +87,7 @@ type CardProps = { card: Card; board: Board; onClose: () => void; onChanged: () 
 export function CardDialog(p: CardProps) {
   const k = kindOf(p.board, p.card);
   return (
-    <Dialog label={p.card.title} onClose={p.onClose}>
+    <Dialog label={p.card.title} onClose={p.onClose} wide>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
         <span class="kicker" style={{ color: k.tone }}>{k.label} · {p.card.identifier}</span>
         <CloseX onClose={p.onClose} />
@@ -246,6 +246,33 @@ function InteractionCard({ taskId, it, onDone, acceptLabel }: { taskId: string; 
   );
 }
 
+/** A ticket as one stream, oldest first: what was said, and each card an
+ *  agent put on it at the moment it did. A card still waiting is drawn in
+ *  place, ready to answer; one already settled is a line saying how it
+ *  ended. The stream opens at its newest end. */
+function Timeline({ t, agentName, taskId, acceptLabel, onDone }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const items = useMemo(() => [
+    ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null })),
+    ...t.interactions.map((it) => ({ at: it.createdAt, c: null as Comment | null, it })),
+  ].sort((a, b) => a.at.localeCompare(b.at)), [t]);
+  useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
+  if (!items.length) return null;
+  return (
+    <div class="thread tall" ref={box} style={{ marginTop: 12 }}>
+      {items.map(({ c, it }) => (c ? (
+        <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)}>
+          {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
+        </Bubble>
+      ) : it!.status === 'pending' ? (
+        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} />
+      ) : (
+        <Bubble key={it!.id} who={`${it!.createdBy.name || agentName} · ${it!.title ?? 'a card'}`} side="sys" text={it!.resolution ?? it!.status} markdown when={ago(it!.resolvedAt ?? it!.createdAt)} />
+      )))}
+    </div>
+  );
+}
+
 /** Lines of a proposed action that read as steps: a markdown list, ticked locally. */
 const stepsOf = (md: string | undefined) => (md ?? '').split(/\r?\n/).map((l) => /^\s*(?:[-*]|\d+[.)])\s+(?:\[[ x]\]\s*)?(.+)$/.exec(l)?.[1]?.trim()).filter((x): x is string => Boolean(x));
 
@@ -262,6 +289,8 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const done = () => { onChanged(); onClose(); };
   const s = t?.sections;
   const labelled = s && (s.whatChanged || s.whyItMatters || s.proposedAction);
+  /** Nothing said and nothing asked yet: the description is all there is. */
+  const quiet = !!t && t.comments.length === 0 && t.interactions.length === 0;
   const say = () => act(async () => { const r = await api.postWithFiles(card.id, note, files); setNote(''); setFiles([]); await reload(); return r; });
   const finish = () => act(async () => {
     if (files.length) await api.postWithFiles(card.id, note, files);
@@ -283,6 +312,13 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
       <Err error={loadError} />
       {t && (
         <>
+          {steps.length > 0 && (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 10 }}>
+              {steps.map((x, i) => <label class="check" key={i}><input type="checkbox" checked={ticked[i] ?? false} onChange={() => setTicked((v) => ({ ...v, [i]: !v[i] }))} />{x}</label>)}
+            </div>
+          )}
+          <details class="more" open={quiet}>
+            <summary>Ticket details</summary>
           {labelled ? (
             <>
               {s.whatChanged && <div class="block"><span class="ct">What changed</span><Markdown text={s.whatChanged} /></div>}
@@ -291,18 +327,8 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
               {s.deadline && <div class="block"><span class="ct">Deadline</span><Markdown text={s.deadline} /></div>}
             </>
           ) : t.description.trim() && <div class="block"><Markdown text={t.description} /></div>}
-          {steps.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 10 }}>
-              {steps.map((x, i) => <label class="check" key={i}><input type="checkbox" checked={ticked[i] ?? false} onChange={() => setTicked((v) => ({ ...v, [i]: !v[i] }))} />{x}</label>)}
-            </div>
-          )}
-          {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} />)}
-          {t.comments.length > 0 && (
-            <details style={{ marginTop: 12 }} open={pending.length === 0 && t.comments.length <= 3}>
-              <summary class="muted" style={{ cursor: 'pointer', minHeight: 32 }}>Conversation on this ticket · {t.comments.length}</summary>
-              <Comments comments={t.comments} empty="" />
-            </details>
-          )}
+          </details>
+          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} />
           <label class="lab" style={{ marginTop: 12 }}>Talk to {card.agent?.name ?? 'the agent'}
             <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Ask a question or say how it went. @ tags another agent.'} />
           </label>

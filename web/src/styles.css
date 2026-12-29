@@ -38,6 +38,11 @@ h1,h2,h3,p{margin:0}
 .scrim{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:14px;background:#080e1699;animation:fdfade 250ms ease}
 .scrim-x{position:absolute;inset:0;border:0;background:none;cursor:default}
 .fd:focus{outline:none}
+/* a card: wider, and its thread is the main thing in it */
+.fd.wide{width:min(880px,100%);max-height:92vh}
+.thread.tall{max-height:min(560px,54vh)}
+.thread .draft{margin-top:0}
+.fd details.more>summary{cursor:pointer;min-height:32px;font-size:12.5px;color:#929aaa}
 .fd h2{font-size:24px;line-height:1.25;letter-spacing:-.035em;font-weight:550}
 .kicker{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase}
 .meta{margin-top:8px;font-size:12.5px;color:#929aaa}

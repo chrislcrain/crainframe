@@ -97,7 +97,7 @@ export function Chip({ agent, size = 20 }: { agent: AgentRef | null; size?: numb
 /** The one pop-up: centred over a dimmed page (the shell behind it is
  *  blurred by the app). Escape or a click outside closes it; focus moves in
  *  when it opens and back out when it closes. */
-export function Dialog({ label, onClose, children }: { label: string; onClose: () => void; children: ComponentChildren }) {
+export function Dialog({ label, onClose, wide, children }: { label: string; onClose: () => void; wide?: boolean; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -116,7 +116,7 @@ export function Dialog({ label, onClose, children }: { label: string; onClose: (
   return (
     <div class="scrim" onKeyDown={onKey}>
       <button class="scrim-x" aria-label="Close" tabIndex={-1} onClick={onClose} />
-      <div class="fd" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box}>{children}</div>
+      <div class={`fd${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box}>{children}</div>
     </div>
   );
 }
