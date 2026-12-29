@@ -42,8 +42,12 @@ h1,h2,h3,p{margin:0}
 .fd.wide{width:min(880px,100%);max-height:92vh}
 .thread.tall{max-height:min(560px,54vh)}
 .thread .draft{margin-top:0}
-.fd details.chatbox .thread{max-height:min(240px,28vh)}
-.fd details.chatbox{margin-top:10px;padding:10px 12px;border:1px solid #ffffff1f;border-radius:16px;background:#ffffff08}
+.fd .sect{margin-top:22px}
+.fd .sect-h{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid #ffffff1f;font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:#d5dae4}
+.fd .sect-h svg{width:14px;height:14px;color:var(--acc)}
+.fd .sect-h span{margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none;font-size:12px;color:#929aaa}
+.fd .sect.chatbox .thread{max-height:min(240px,28vh);padding:10px 12px;border:1px solid #ffffff14;border-radius:16px;background:#0000002e}
+.fd .sect .draft+.draft{margin-top:12px}
 .fd details.more>summary{cursor:pointer;min-height:32px;font-size:12.5px;color:#929aaa}
 .fd h2{font-size:24px;line-height:1.25;letter-spacing:-.035em;font-weight:550}
 .kicker{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase}

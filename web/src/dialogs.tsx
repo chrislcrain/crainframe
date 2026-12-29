@@ -104,8 +104,8 @@ function ThreadTail({ m, tall }: { m: MessageDetail; tall?: boolean }) {
  *  a send would go out, what an agent suggests, and the send itself. */
 type Tell = {
   who: string; channel: string; sendable: boolean; blocked: string | null;
-  /** The suggested text, unless the thread shows you already wrote. */
-  suggested: string;
+  /** The reply as it stands in the card's reply box; clear empties it. */
+  text: string; clear: () => void;
   send: (text: string) => Promise<void>;
 };
 
@@ -225,14 +225,14 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
   const [why, setWhy] = useState('');
   /** What to tell the thread on accepting: null until typed in, so a draft
    *  that arrives late still fills the box. */
-  const [typed, setTyped] = useState<string | null>(null);
   const [confirm, setConfirm] = useState(false);
   const { busy, error, asked, act } = useAct();
-  const say = tell?.sendable ? (typed ?? tell.suggested).trim() : '';
+  /** The reply as it stands in the card's reply box, sent along with a yes. */
+  const say = tell?.sendable ? tell.text.trim() : '';
   /** The message first, then the yes: a send that fails accepts nothing. */
   const sendAndAccept = () => act(async () => {
     await tell!.send(say);
-    setTyped('');
+    tell!.clear();
     setConfirm(false);
     try { await api.accept(taskId, it.id); } catch (e) { throw new Error(`The message went out, but accepting failed: ${(e as Error).message}. Accept again; it will not send twice.`); }
   }).then((ok) => { if (ok) onDone(); else setConfirm(false); });
@@ -266,11 +266,6 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
         </div>
       ) : (
         <>
-          {tell && (
-            <label class="lab" style={{ marginTop: 10 }}>Tell {tell.who} on {tell.channel} when you accept (optional)
-              <textarea class="fld" rows={2} disabled={!tell.sendable} value={tell.sendable ? typed ?? tell.suggested : ''} onInput={(e) => { setTyped(e.currentTarget.value); setConfirm(false); }} placeholder={tell.sendable ? 'Count me in' : tell.blocked ?? 'Sending is not available here'} />
-            </label>
-          )}
           <label class="lab" style={{ marginTop: 10 }}>If you decline, why (optional)<input class="fld" value={why} onInput={(e) => setWhy(e.currentTarget.value)} placeholder="Wrong time" /></label>
           {confirm ? (
             <div class="strip">
@@ -281,8 +276,8 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
           ) : (
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 12 }}>
               <button class="sec" disabled={busy} onClick={() => act(() => api.reject(taskId, it.id, why.trim() || undefined)).then((ok) => ok && onDone())}>Decline</button>
-              {say && <button class="sec" disabled={busy} onClick={() => act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone())}>{acceptLabel}, no message</button>}
-              <button class="btn" disabled={busy} onClick={() => (say ? setConfirm(true) : void act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone()))}>{say ? `Accept and tell ${tell!.who}` : acceptLabel}</button>
+              {say && <button class="sec" disabled={busy} onClick={() => act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone())}>{acceptLabel} only</button>}
+              <button class="btn" disabled={busy} onClick={() => (say ? setConfirm(true) : void act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone()))}>{say ? 'Accept and send the reply' : acceptLabel}</button>
             </div>
           )}
         </>
@@ -295,12 +290,12 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
  *  agent put on it at the moment it did. A card still waiting is drawn in
  *  place, ready to answer; one already settled is a line saying how it
  *  ended. The stream opens at its newest end. */
-function Timeline({ t, agentName, taskId, acceptLabel, onDone, tell }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; tell?: Tell | null }) {
+function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const items = useMemo(() => [
     ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null })),
-    ...t.interactions.map((it) => ({ at: it.createdAt, c: null as Comment | null, it })),
-  ].sort((a, b) => a.at.localeCompare(b.at)), [t]);
+    ...t.interactions.filter((it) => !apart || it.status !== 'pending').map((it) => ({ at: it.createdAt, c: null as Comment | null, it })),
+  ].sort((a, b) => a.at.localeCompare(b.at)), [t, apart]);
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
   if (!items.length) return null;
   return (
@@ -310,7 +305,7 @@ function Timeline({ t, agentName, taskId, acceptLabel, onDone, tell }: { t: Task
           {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
         </Bubble>
       ) : it!.status === 'pending' ? (
-        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} tell={tell} />
+        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} />
       ) : (
         <Bubble key={it!.id} who={`${it!.createdBy.name || agentName} · ${it!.title ?? 'a card'}`} side="sys" text={it!.resolution ?? it!.status} markdown when={ago(it!.resolvedAt ?? it!.createdAt)} />
       )))}
@@ -333,7 +328,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   // the thread is read live, and a reply can go out from here.
   const chat = card.channel !== null;
   const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(card.id) : Promise.resolve(null)), `chat:${card.id}`, chat ? 8000 : 0);
-  const [reply, setReply] = useState('');
+  const [typed, setReply] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const who = card.contact ?? 'them', channel = CHANNEL[card.channel ?? ''] ?? 'Message';
   const draft = m?.draft && !m.draft.noReply ? m.draft : null;
@@ -347,7 +342,9 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   };
   /** The newest thing said in the thread, for the closed panel's one line. */
   const last = m?.recent?.filter((r) => !r.event && r.text).at(-1) ?? null;
-  const tell: Tell | null = m ? { who, channel, sendable: m.sendable, blocked: m.sendBlockedReason, suggested: replied ? '' : draft?.text ?? '', send: sendText } : null;
+  /** The reply box: the suggestion until it is typed over. */
+  const reply = typed ?? (replied ? '' : draft?.text ?? '');
+  const tell: Tell | null = m ? { who, channel, sendable: m.sendable, blocked: m.sendBlockedReason, text: reply, clear: () => setReply(''), send: sendText } : null;
   const pending = t?.interactions.filter((i) => i.status === 'pending') ?? [];
   const steps = stepsOf(t?.sections.proposedAction);
   const done = () => { onChanged(); onClose(); };
@@ -393,31 +390,36 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
           ) : t.description.trim() && <div class="block"><Markdown text={t.description} /></div>}
           </details>
           {m && (
-            <details class="more chatbox" open>
-              <summary>{who} · {channel}{replied ? ' · you have written since this came up' : last ? ` · ${last.fromMe ? 'You' : last.sender}: ${last.text.length > 60 ? `${last.text.slice(0, 60)}…` : last.text} · ${ago(last.ts)}` : ''}</summary>
+            <section class="sect chatbox">
+              <h3 class="sect-h"><Icon name="reply" />Thread<span>{who} · {channel}{replied ? ' · you have written since this came up' : last ? ` · last ${ago(last.ts)}` : ''}</span></h3>
               <ThreadTail m={m} />
-              {draft ? (
-                <div class="draft" style={{ marginTop: 8 }}>
-                  <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>Suggested reply</b><span style={{ color: '#929aaa' }}>draft {draft.revision} · {ago(draft.updatedAt)}{replied ? ' · you have already written here' : ''}</span></div>
-                  <p>{draft.text}</p>
-                  <button class="chip" style={{ borderStyle: 'solid' }} onClick={() => setReply(draft.text)}>Use and edit</button>
-                </div>
-              ) : <p class="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>{m.draft?.noReply ? m.draft.text : 'No suggested reply yet. Write your own below, or with the action.'}</p>}
-              <label class="lab" style={{ marginTop: 8 }}>Write to {who}
-                <textarea class="fld" rows={2} value={reply} disabled={!m.sendable} onInput={(e) => { setReply(e.currentTarget.value); setSending(false); }} placeholder={m.sendable ? `Message ${who} on ${channel}` : m.sendBlockedReason ?? ''} />
-              </label>
-              {sending ? (
-                <div class="strip">
-                  <p>Send this to {who} on {channel}? It goes out from your account right away and cannot be taken back. The ticket stays open.</p>
-                  <p class="block" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{reply.trim()}</p>
-                  <div class="acts"><button class="sec" onClick={() => setSending(false)}>Not yet</button><button class="btn" disabled={busy} onClick={() => void act(() => sendText(reply.trim())).then((ok) => { setSending(false); if (ok) setReply(''); })}>{busy ? 'Sending…' : 'Send now'}</button></div>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}><button class="sec" disabled={!m.sendable || !reply.trim() || busy} onClick={() => setSending(true)}>Send to {who}<Icon name="right" /></button></div>
-              )}
-            </details>
+            </section>
           )}
-          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} />
+          {m && (
+            <section class="sect">
+              <h3 class="sect-h"><Icon name="needs" />Suggested actions<span>{pending.length ? `a reply and ${pending.length === 1 ? 'one decision' : `${pending.length} decisions`}` : 'a reply'}</span></h3>
+              <div class="draft">
+                <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>Reply to {who}</b><span style={{ color: '#929aaa' }}>{replied ? 'you have already written here' : draft ? `suggested · draft ${draft.revision} · ${ago(draft.updatedAt)}${typed !== null && typed !== draft.text ? ' · edited' : ''}` : m.draft?.noReply ? m.draft.text : 'no suggestion yet'}</span></div>
+                <textarea class="fld" rows={2} style={{ marginTop: 8 }} aria-label={`Reply to ${who}`} value={m.sendable ? reply : draft && !replied ? draft.text : ''} readOnly={!m.sendable} onInput={(e) => { setReply(e.currentTarget.value); setSending(false); }} placeholder={`Message ${who} on ${channel}`} />
+                {!m.sendable && <p class="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>{m.sendBlockedReason ?? 'Sending is not available here.'}</p>}
+                {sending ? (
+                  <div class="strip">
+                    <p>Send this to {who} on {channel}? It goes out from your account right away and cannot be taken back. The ticket stays open.</p>
+                    <p class="block" style={{ marginTop: 10, whiteSpace: 'pre-wrap' }}>{reply.trim()}</p>
+                    <div class="acts"><button class="sec" onClick={() => setSending(false)}>Not yet</button><button class="btn" disabled={busy} onClick={() => void act(() => sendText(reply.trim())).then((ok) => { setSending(false); if (ok) setReply(''); })}>{busy ? 'Sending…' : 'Send now'}</button></div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 8 }}>
+                    {draft && typed !== null && typed !== draft.text && <button class="sec" onClick={() => setReply(null)}>Back to the suggestion</button>}
+                    <button class="sec" disabled={!m.sendable || !reply.trim() || busy} onClick={() => setSending(true)}>Send the reply only<Icon name="right" /></button>
+                  </div>
+                )}
+              </div>
+              {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} />)}
+            </section>
+          )}
+          {m && <h3 class="sect-h" style={{ marginTop: 22 }}><Icon name="org" />With {card.agent?.name ?? 'the agent'}<span>the ticket's own conversation</span></h3>}
+          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} apart={!!m} />
           <label class="lab" style={{ marginTop: 12 }}>Talk to {card.agent?.name ?? 'the agent'}
             <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Ask a question or say how it went. @ tags another agent.'} />
           </label>
