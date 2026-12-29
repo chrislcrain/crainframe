@@ -105,7 +105,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       g.fillStyle = '#cfe6ff';
       for (const d of dust) {
         g.globalAlpha = dim * 0.5 * d[2] * (0.55 + 0.45 * Math.sin(d[3] + sec * 0.7));
-        g.fillRect(d[0] * W, d[1] * H, d[2] * 1.4, d[2] * 1.4);
+        g.beginPath(); g.arc(d[0] * W, d[1] * H, d[2] * 0.8, 0, 6.283); g.fill();
       }
       // Nebula: slow clouds of colour riding the arms, breathing.
       const cloud = (r: number, th: number, rad: number, i: number, a: number) => {
@@ -138,7 +138,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
           const z = s.s * (1 + lift * 0.6);
           g.globalAlpha = Math.min(1, a);
           g.fillStyle = COLS[s.c];
-          g.fillRect(p[0], p[1], z, z);
+          g.beginPath(); g.arc(p[0], p[1], z * 0.58, 0, 6.283); g.fill();
         }
       }
       g.globalAlpha = dim;

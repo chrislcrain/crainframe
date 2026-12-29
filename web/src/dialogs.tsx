@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { ago, cardWhen, CHANNEL, icsFor } from './logic';
+import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, icsFor } from './logic';
 import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -243,11 +243,15 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
     setPicked((s) => ({ ...s, [qid]: multi ? (s[qid]?.includes(oid) ? s[qid].filter((x) => x !== oid) : [...(s[qid] ?? []), oid]) : [oid] }));
   const answers: Answer[] = questions.map((q) => ({ questionId: q.id, optionIds: picked[q.id] ?? [], otherText: other[q.id]?.trim() || null }));
   const complete = questions.every((q, i) => !q.required || answers[i].optionIds.length > 0 || answers[i].otherText);
-  const text = [it.summary, typeof (it.payload as { bodyMarkdown?: unknown } | null)?.bodyMarkdown === 'string' ? (it.payload as { bodyMarkdown: string }).bodyMarkdown : null].filter(Boolean).join('\n\n');
+  const pl = it.payload as { bodyMarkdown?: unknown; detailsMarkdown?: unknown; prompt?: unknown } | null;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
+  const details = detailRows(str(pl?.detailsMarkdown));
+  const text = [it.summary, str(pl?.prompt), str(pl?.bodyMarkdown), details.rest || null].filter(Boolean).join('\n\n');
   return (
     <div class="draft" style={{ marginTop: 10 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>{it.title ?? (questions.length ? 'A question for you' : 'Waiting for your go-ahead')}</b><span style={{ color: '#929aaa' }}>{it.createdBy.name} · {ago(it.createdAt)}</span></div>
       {text && <Markdown text={text} class="bub-body-plain" />}
+      <Details rows={details.rows} />
       {questions.map((q) => (
         <fieldset key={q.id} style={{ border: 0, padding: 0, margin: '10px 0 0' }}>
           <legend style={{ fontSize: 14, fontWeight: 550, padding: 0, marginBottom: 4 }}>{q.prompt}</legend>
@@ -284,6 +288,62 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
           )}
         </>
       )}
+    </div>
+  );
+}
+
+const Aside = ({ v }: { v: DetailValue }) => (
+  <>
+    {v.unconfirmed && <span class="tocheck">to confirm</span>}
+    {v.aside && <small>{v.aside}</small>}
+  </>
+);
+const Rows = ({ rows }: { rows: DetailRow[] }) => (
+  <dl class="drows">{rows.map((r) => <div key={r.label}><dt>{r.label}</dt><dd><Markdown text={r.value} class="bub-body-plain" /></dd></div>)}</dl>
+);
+
+/** What a proposal spells out. Rows that name a start read as an event:
+ *  the day, the hours, the place (with a map link) and the notes; anything
+ *  else is a plain list of labels and values. */
+function Details({ rows }: { rows: DetailRow[] }) {
+  if (!rows.length) return null;
+  const e = eventSheet(rows);
+  if (!e || !e.start) return <Rows rows={rows} />;
+  const { start, end, location } = e;
+  const sameDay = !end?.date || end.date === start.date;
+  return (
+    <div class="event">
+      {e.title && <p class="event-t">{e.title}</p>}
+      <div class="event-g">
+        <div class="event-c">
+          <span class="ct"><Icon name="cal" />Date</span>
+          <b>{start.date ? dayLabel(start.date) : start.text}</b>
+          {!sameDay && end?.date && <span>to {dayLabel(end.date)}</span>}
+        </div>
+        <div class="event-c">
+          <span class="ct">Start</span>
+          <b>{start.time ? clockLabel(start.time) : start.date ? 'All day' : '—'}</b>
+          <Aside v={start} />
+        </div>
+        <div class="event-c">
+          <span class="ct">End</span>
+          <b>{end?.time ? clockLabel(end.time) : '—'}</b>
+          {end && <Aside v={end} />}
+        </div>
+      </div>
+      {e.zone && <p class="event-z">Times in {e.zone.replace(/_/g, ' ')}</p>}
+      <div class="event-c wide">
+        <span class="ct">Location</span>
+        {location ? (
+          <>
+            <b>{location.text}</b>
+            <Aside v={location} />
+            <a class="chip" style={{ borderStyle: 'solid', alignSelf: 'flex-start', marginTop: 4 }} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location.text)}`} target="_blank" rel="noreferrer">Open in Maps</a>
+          </>
+        ) : <span>None given</span>}
+      </div>
+      {e.notes && <div class="event-c wide"><span class="ct">Notes</span><Markdown text={e.notes} class="bub-body-plain" /></div>}
+      {e.more.length > 0 && <Rows rows={e.more} />}
     </div>
   );
 }

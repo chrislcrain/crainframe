@@ -225,3 +225,72 @@ export function blurbOf(
   if (last) return `Last seen on “${last.title}”, ${whenAgo(last.lastActivityAt ?? last.createdAt, now) || 'a while back'}. Standing by.`;
   return 'All quiet. Polishing my antenna until something comes in.';
 }
+
+// ---- a proposal's details ---------------------------------------------------
+
+export interface DetailRow { label: string; value: string }
+
+/** A markdown list of `**Label:** value` lines, as rows; anything else in the
+ *  text comes back as `rest`. No such lines: no rows, and the text untouched. */
+export function detailRows(md: string | null | undefined): { rows: DetailRow[]; rest: string } {
+  const rows: DetailRow[] = [], rest: string[] = [];
+  for (const line of (md ?? '').split(/\r?\n/)) {
+    const m = /^\s*(?:[-*]\s+)?\*\*([^*:]{1,40}):\*\*\s*(.+)$/.exec(line) ?? /^\s*(?:[-*]\s+)?\*\*([^*:]{1,40})\*\*:\s*(.+)$/.exec(line);
+    if (m) rows.push({ label: m[1].trim(), value: m[2].trim() }); else rest.push(line);
+  }
+  return { rows, rest: rest.join('\n').trim() };
+}
+
+export interface DetailValue {
+  /** The value without its marker and trailing aside. */
+  text: string;
+  /** A trailing "(…)" aside: where it came from, or what is missing. */
+  aside: string | null;
+  /** Marked `[confirm]`: the agent's guess, for the reader to check. */
+  unconfirmed: boolean;
+  /** A wall-clock date and time written in the value, as written. */
+  date: string | null; time: string | null;
+}
+
+export function detailValue(value: string): DetailValue {
+  const unconfirmed = /`?\[confirm\]`?/i.test(value);
+  let text = value.replace(/`?\[confirm\]`?/gi, ' ').replace(/\s+/g, ' ').trim();
+  const a = /\s*\(([^()]*)\)\s*$/.exec(text);
+  const aside = a ? a[1].trim() : null;
+  if (a) text = text.slice(0, a.index).trim();
+  const d = /\b(\d{4}-\d{2}-\d{2})\b/.exec(text), t = /\b(\d{1,2}:\d{2})\b/.exec(text);
+  return { text, aside, unconfirmed, date: d?.[1] ?? null, time: t?.[1] ?? null };
+}
+
+/** "2030-01-03" as "Thursday, January 3, 2030", in the reader's language. */
+export function dayLabel(date: string, locale?: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString(locale, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+}
+/** "13:00" as "1:00 PM". */
+export function clockLabel(time: string, locale?: string): string {
+  const [h, m] = time.split(':').map(Number);
+  return new Date(2000, 0, 1, h, m).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
+}
+
+export interface EventSheet {
+  title: string | null;
+  start: DetailValue | null; end: DetailValue | null; zone: string | null;
+  location: DetailValue | null; notes: string | null;
+  /** Every other row, in the order written. */
+  more: DetailRow[];
+}
+
+/** Rows read as an event, when they name a start: what, when, where, notes. */
+export function eventSheet(rows: DetailRow[]): EventSheet | null {
+  const take = (re: RegExp) => { const i = rows.findIndex((r) => re.test(r.label)); return i < 0 ? null : rows[i]; };
+  const start = take(/^(start|starts|when|date)$/i);
+  if (!start) return null;
+  const title = take(/^(title|event|what)$/i), end = take(/^(end|ends|until)$/i), zone = take(/^time ?zone$/i);
+  const location = take(/^(location|where|place|venue|address)$/i), notes = take(/^(notes?|description)$/i);
+  const used = new Set([start, title, end, zone, location, notes]);
+  return {
+    title: title?.value ?? null, start: detailValue(start.value), end: end ? detailValue(end.value) : null, zone: zone?.value ?? null,
+    location: location ? detailValue(location.value) : null, notes: notes?.value ?? null, more: rows.filter((r) => !used.has(r)),
+  };
+}
