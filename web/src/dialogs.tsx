@@ -323,6 +323,8 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const [confirm, setConfirm] = useState(false);
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
   const { busy, error, asked, act } = useAct();
+  const [tab, setTab] = useState<'main' | 'reply' | 'agent'>('main');
+  const k = kindOf(board, card), agentName = card.agent?.name ?? 'the agent';
   const cal = card.flow === 'calendar';
   // A card that also carries a message thread (a plan raised in a chat):
   // the thread is read live, and a reply can go out from here.
@@ -373,6 +375,13 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
       <Err error={loadError} />
       {t && (
         <>
+          <div role="tablist" style={{ display: 'flex', gap: 4, borderBottom: '1px solid #ffffff14', marginTop: 10 }}>
+            <button class="tab" role="tab" aria-selected={tab === 'main'} onClick={() => setTab('main')}>{k.label}{pending.length ? ` · ${pending.length} waiting` : ''}</button>
+            {m && <button class="tab" role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>}
+            <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{agentName}{t.comments.length ? ` · ${t.comments.length}` : ''}</button>
+          </div>
+          {tab === 'main' && (
+            <>
           {steps.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 2, marginTop: 10 }}>
               {steps.map((x, i) => <label class="check" key={i}><input type="checkbox" checked={ticked[i] ?? false} onChange={() => setTicked((v) => ({ ...v, [i]: !v[i] }))} />{x}</label>)}
@@ -389,6 +398,13 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             </>
           ) : t.description.trim() && <div class="block"><Markdown text={t.description} /></div>}
           </details>
+              {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} />)}
+              {pending.length === 0 && <p class="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>Nothing is waiting for an answer here.{t.comments.length ? ` The conversation is under ${agentName}.` : ''}</p>}
+              {m && pending.length > 0 && m.sendable && reply.trim() && <p class="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>The reply under Reply · {who} goes out with "Accept and send the reply".</p>}
+            </>
+          )}
+          {tab === 'reply' && m && (
+            <>
           {m && (
             <section class="sect chatbox">
               <h3 class="sect-h"><Icon name="reply" />Thread<span>{who} · {channel}{replied ? ' · you have written since this came up' : last ? ` · last ${ago(last.ts)}` : ''}</span></h3>
@@ -397,7 +413,6 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
           )}
           {m && (
             <section class="sect">
-              <h3 class="sect-h"><Icon name="needs" />Suggested actions<span>{pending.length ? `a reply and ${pending.length === 1 ? 'one decision' : `${pending.length} decisions`}` : 'a reply'}</span></h3>
               <div class="draft">
                 <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>Reply to {who}</b><span style={{ color: '#929aaa' }}>{replied ? 'you have already written here' : draft ? `suggested · draft ${draft.revision} · ${ago(draft.updatedAt)}${typed !== null && typed !== draft.text ? ' · edited' : ''}` : m.draft?.noReply ? m.draft.text : 'no suggestion yet'}</span></div>
                 <textarea class="fld" rows={2} style={{ marginTop: 8 }} aria-label={`Reply to ${who}`} value={m.sendable ? reply : draft && !replied ? draft.text : ''} readOnly={!m.sendable} onInput={(e) => { setReply(e.currentTarget.value); setSending(false); }} placeholder={`Message ${who} on ${channel}`} />
@@ -415,15 +430,20 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
                   </div>
                 )}
               </div>
-              {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} />)}
             </section>
           )}
-          {m && <h3 class="sect-h" style={{ marginTop: 22 }}><Icon name="org" />With {card.agent?.name ?? 'the agent'}<span>the ticket's own conversation</span></h3>}
-          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} apart={!!m} />
+            </>
+          )}
+          {tab === 'agent' && (
+            <>
+          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} apart />
           <label class="lab" style={{ marginTop: 12 }}>Talk to {card.agent?.name ?? 'the agent'}
             <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Ask a question or say how it went. @ tags another agent.'} />
           </label>
           <Files files={files} onChange={setFiles} />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 8 }}><button class="sec" disabled={busy || (!note.trim() && !files.length)} onClick={() => void say()}>Send to {agentName}<Icon name="right" /></button></div>
+            </>
+          )}
         </>
       )}
       <AskedNote text={asked} />
@@ -438,7 +458,6 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             <div class="acts">
               <button class="sec dng" onClick={() => setConfirm(true)}>Dismiss</button>
               {cal && card.deadline && <button class="sec" onClick={ics}>Download .ics</button>}
-              <button class="sec" disabled={busy || (!note.trim() && !files.length)} onClick={() => void say()}>Send note</button>
               <button class="btn" disabled={busy || !t} onClick={() => void finish()}>{cal ? 'Mark handled' : 'Tick it off'}</button>
             </div>
           </div>
