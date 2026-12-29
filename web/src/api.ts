@@ -27,6 +27,10 @@ async function upload<T>(path: string, form: FormData): Promise<T> {
 
 export const getBoard = () => call<Board>('/api/board');
 export const getArtifacts = () => call<{ artifacts: Artifact[] }>('/api/artifacts');
+export async function deleteArtifact(id: string, key: string): Promise<void> {
+  const res = await fetch(`/api/tasks/${id}/documents/${encodeURIComponent(key)}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? `${res.status}`);
+}
 export const getTask = (id: string) => call<TaskDetail>(`/api/tasks/${id}`);
 export const getMessage = (id: string) => call<MessageDetail>(`/api/messages/${id}`);
 export const getDocument = (id: string, key: string) => call<DocumentBody>(`/api/tasks/${id}/documents/${encodeURIComponent(key)}`);

@@ -8,6 +8,8 @@ import { chiefOf, applyBoardLooks } from './logic';
 import { Icon } from './ui';
 
 const FEED = 6;
+/** Events remembered for "what did this agent last do". */
+const RECENT = 400;
 /** How long one event holds the chart before the next takes it. */
 const HOLD_MS = 3200;
 const ls = {
@@ -19,13 +21,14 @@ const ls = {
  * The live feed. The server streams what Paperclip's log says; events are
  * played one at a time so each gets its moment on the chart. `current` is
  * the one on screen (null when Paperclip is quiet), `feed` the last few
- * played, `running` the agents mid-run.
+ * played, `recent` a longer memory of them (what each agent last did),
+ * `running` the agents mid-run.
  */
 function useLive() {
   const [feed, setFeed] = useState<LiveEvent[]>([]);
   const [current, setCurrent] = useState<LiveEvent | null>(null);
   const [running, setRunning] = useState<Set<string>>(new Set());
-  const [handoffs, setHandoffs] = useState(0);
+  const [recent, setRecent] = useState<LiveEvent[]>([]);
   const [up, setUp] = useState(false);
   const queue = useRef<LiveEvent[]>([]);
   useEffect(() => {
@@ -36,6 +39,7 @@ function useLive() {
       const init = JSON.parse((m as MessageEvent).data) as LiveInit;
       // History fills the list; it is not replayed on the chart.
       setFeed(init.events.slice(-FEED));
+      setRecent(init.events.slice(-RECENT));
       setRunning(new Set(init.running));
     });
     es.addEventListener('running', (m) => setRunning(new Set(JSON.parse((m as MessageEvent).data) as string[])));
@@ -56,13 +60,13 @@ function useLive() {
       setCurrent(next);
       if (!next) { timer = null; return; }
       setFeed((f) => [...f, next].slice(-FEED));
-      if (next.kind === 'handoff' || (next.from.kind === 'agent' && next.to?.kind === 'agent')) setHandoffs((n) => n + 1);
+      setRecent((f) => [...f, next].slice(-RECENT));
       timer = setTimeout(pump, HOLD_MS);
     };
     es.addEventListener('events', () => { if (timer === null) pump(); });
     return () => { es.close(); if (timer !== null) clearTimeout(timer); };
   }, []);
-  return { feed, current, running, handoffs, up };
+  return { feed, current, running, recent, up };
 }
 
 type Open =
@@ -190,12 +194,12 @@ export function App() {
               : <p class="skel">Reading Paperclip…</p>}
           </main>
         )}
-        {board && home && <Home board={board} artifactCount={artifacts?.length ?? null} handoffs={live.handoffs} event={live.current} running={live.running} go={go} />}
+        {board && home && <Home board={board} artifactCount={artifacts?.length ?? null} recent={live.recent} event={live.current} running={live.running} go={go} onAgent={(id) => setOpen({ type: 'agent', id, convo: null })} />}
         {board && !home && (
           <Floor
             board={board} artifacts={artifacts} artifactsError={artifactsError} feed={live.feed} current={live.current} running={live.running}
             onAgent={(id) => setOpen({ type: 'agent', id, convo: null })} onCard={(card) => setOpen({ type: 'card', card })}
-            onArtifact={(artifact) => setOpen({ type: 'artifact', artifact })}
+            onArtifact={(artifact) => setOpen({ type: 'artifact', artifact })} onArtifactsChanged={() => void loadArtifacts()}
           />
         )}
       </div>

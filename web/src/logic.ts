@@ -1,6 +1,6 @@
 // Pure, render-time derivations: which robot an agent is, where it stands on
 // the chart, the path a hand-off takes across it, and how times read.
-import type { AgentAppearance, AgentNode, Board, Card, LiveEvent, RigDef } from '../../shared/types';
+import type { AgentAppearance, AgentNode, Board, Card, Conversation, LiveEvent, RigDef } from '../../shared/types';
 
 // How each agent is drawn, by id, from the last board read. Kept here so a
 // row or a chip that only holds an actor can still find its agent's colour.
@@ -181,4 +181,47 @@ export function icsFor(title: string, deadline: string, url: string): string {
     timed ? `DTSTART:${stamp(d)}` : `DTSTART;VALUE=DATE:${day(d)}`, timed ? `DTEND:${stamp(end)}` : `DTEND;VALUE=DATE:${day(end)}`,
     `SUMMARY:${esc(title)}`, `URL:${url}`, 'END:VEVENT', 'END:VCALENDAR', '',
   ].join('\r\n');
+}
+
+// ---------------------------------------------------------------- blurb ----
+
+const whenAgo = (iso: string | null | undefined, now: Date): string => {
+  const a = ago(iso, now);
+  if (!a) return '';
+  if (a === 'now') return 'just now';
+  if (/^\d+[mh]$/.test(a)) return `${a} ago`;
+  return a === 'Yesterday' ? 'yesterday' : `on ${a}`;
+};
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * A line or two about what an agent is up to, for the galaxy: what it is
+ * running now, else the last thing the log saw it do (or have done to its
+ * work), else the ticket it touched last. Ticket titles only, like the feed.
+ */
+export function blurbOf(
+  agent: Pick<AgentNode, 'id' | 'status'>,
+  ctx: { running: boolean; events: LiveEvent[]; conversations: Pick<Conversation, 'agentId' | 'title' | 'lastActivityAt' | 'createdAt' | 'working'>[] },
+  now = new Date(),
+): string {
+  const mine = ctx.conversations.filter((c) => c.agentId === agent.id)
+    .sort((a, b) => (b.lastActivityAt ?? b.createdAt).localeCompare(a.lastActivityAt ?? a.createdAt));
+  if (ctx.running) {
+    const busy = mine.find((c) => c.working);
+    return busy ? `Beep boop, busy! Working on “${busy.title}” right now.` : 'Whirr, whirr. Gears are turning on something right now.';
+  }
+  if (agent.status === 'paused') return 'Powered down and napping. Wake me when you need me.';
+  const touching = ctx.events.filter((e) => e.from.id === agent.id || e.to?.id === agent.id);
+  const e = [...touching].reverse().find((x) => x.kind !== 'work') ?? touching[touching.length - 1];
+  if (e) {
+    const when = whenAgo(e.ts, now);
+    const tail = when ? `, ${when}.` : '.';
+    if (e.from.id !== agent.id) return `${e.from.name} ${e.text}${tail} On it!`;
+    if (e.kind === 'work') return `${cap(e.text)}${tail} Tinkering away.`;
+    const to = e.to && e.to.kind === 'agent' && e.kind === 'handoff' ? ` to ${e.to.name}` : '';
+    return `${cap(e.text.replace(/^is /, ''))}${to}${tail}`;
+  }
+  const last = mine[0];
+  if (last) return `Last seen on “${last.title}”, ${whenAgo(last.lastActivityAt ?? last.createdAt, now) || 'a while back'}. Standing by.`;
+  return 'All quiet. Polishing my antenna until something comes in.';
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentNode, Card, LiveEvent } from '../shared/types.js';
-import { cardWhen, chiefOf, endsOf, icsFor, layoutChart, routePath } from '../web/src/logic.js';
+import { blurbOf, cardWhen, chiefOf, endsOf, icsFor, layoutChart, routePath } from '../web/src/logic.js';
 
 let seq = 0;
 // Siblings stand in the profile's order (here: the order they are made in), then by name.
@@ -90,5 +90,28 @@ describe('times', () => {
     expect(icsFor('Dinner, with Sam', '2027-01-02T19:30', 'https://x/y')).toContain('DTSTART:20270102T193000');
     expect(icsFor('Dinner, with Sam', '2027-01-02T19:30', 'https://x/y')).toContain('SUMMARY:Dinner\\, with Sam');
     expect(icsFor('Deadline', '2027-01-02', 'https://x/y')).toContain('DTSTART;VALUE=DATE:20270102');
+  });
+});
+
+describe('an agent\'s blurb', () => {
+  const NOW = new Date('2026-12-29T15:00:00Z');
+  const a = { id: 'w', status: 'idle' };
+  const ev = (over: Partial<LiveEvent>): LiveEvent => ({ id: 'e', ts: '2026-12-29T14:55:00Z', kind: 'handoff', from: { kind: 'agent', id: 'w', name: 'Scout' }, to: { kind: 'agent', id: 'c', name: 'Lead' }, text: 'handed over “Venue contract”', ticket: 'ACME-1', ...over });
+  const convo = { agentId: 'w', title: 'Book the hall', lastActivityAt: '2026-12-29T13:00:00Z', createdAt: '2026-12-28T13:00:00Z', working: true };
+  it('says what it is running, by ticket when one is known', () => {
+    expect(blurbOf(a, { running: true, events: [], conversations: [convo] }, NOW)).toContain('Working on “Book the hall” right now');
+    expect(blurbOf(a, { running: true, events: [], conversations: [] }, NOW)).toMatch(/right now/);
+  });
+  it('else tells the last thing it did, or had done to its work', () => {
+    expect(blurbOf(a, { running: false, events: [ev({})], conversations: [convo] }, NOW)).toBe('Handed over “Venue contract” to Lead, 5m ago.');
+    expect(blurbOf({ id: 'c', status: 'idle' }, { running: false, events: [ev({})], conversations: [] }, NOW)).toBe('Scout handed over “Venue contract”, 5m ago. On it!');
+  });
+  it('prefers real news over tool use, and falls back to its last ticket', () => {
+    const work = ev({ id: 'e2', kind: 'work', to: null, text: 'used search', ts: '2026-12-29T14:59:00Z' });
+    expect(blurbOf(a, { running: false, events: [ev({}), work], conversations: [] }, NOW)).toMatch(/^Handed over/);
+    expect(blurbOf(a, { running: false, events: [work], conversations: [] }, NOW)).toMatch(/^Used search, 1m ago/);
+    expect(blurbOf(a, { running: false, events: [], conversations: [convo] }, NOW)).toMatch(/^Last seen on “Book the hall”, 2h ago/);
+    expect(blurbOf(a, { running: false, events: [], conversations: [] }, NOW)).toMatch(/quiet/);
+    expect(blurbOf({ id: 'w', status: 'paused' }, { running: false, events: [ev({})], conversations: [] }, NOW)).toMatch(/napping/);
   });
 });
