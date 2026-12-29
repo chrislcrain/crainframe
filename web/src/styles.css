@@ -250,9 +250,7 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .filepdf{display:block;width:100%;height:min(66vh,760px);border:0;border-radius:16px;background:#fff}
 .filetext{margin:0;max-height:56vh;overflow:auto;font:12.5px/1.6 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 /* ---- panes, cards and tiles ---------------------------------------------
-   Deep navy glass: nearly solid at the lit corner, thinning to see-through
-   at the far one, heavily blurred behind, with no outline to speak of. */
-.pane,.card,.tile{border:1px solid #ffffff08;border-radius:20px;-webkit-backdrop-filter:blur(42px);backdrop-filter:blur(42px);box-shadow:0 20px 40px -24px #00000080;
-  background:linear-gradient(127deg,#060b28f0 19%,#0a0e237d 77%)}
-.card:hover,.tile:hover,a.tile:hover,button.tile:hover{border-color:#ffffff12;background:linear-gradient(127deg,#0b1340f0 19%,#10173a8c 77%)}
-.event-c,.fd .block{background:linear-gradient(127deg,#22294ecc 28%,#0a0e2366 92%)}
+   The original grey, more see-through, over a blurred ground. */
+.pane{background:linear-gradient(145deg,#ffffff09,#ffffff02),#171a2180;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.card{background:linear-gradient(145deg,#ffffff0a,#ffffff02),#171a2185;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.tile{background:linear-gradient(145deg,#ffffff08,#ffffff02),#0b0e148c;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
