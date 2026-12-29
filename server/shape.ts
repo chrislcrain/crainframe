@@ -550,6 +550,24 @@ export function parseBrief(text: string): BriefSections {
  *  `@<Agent name>, @<Other>: <text>` (ADDRESS_RE, shared/types.ts). */
 export const addressComment = (agentNames: string[], text: string) => `${agentNames.map((n) => `@${n}`).join(', ')}: ${text}`;
 
+/** Bringing another agent in. Paperclip runs only a ticket's owner on that
+ *  ticket: a wake for anyone else is cancelled before it starts. So an agent
+ *  tagged on a ticket it does not own gets a ticket of its own that carries
+ *  the words and points back, and the original says where the ask went. */
+export function askTicket(from: { identifier: string; title: string }, text: string): { title: string; description: string } {
+  const quoted = text.trim().split('\n').map((l) => `> ${l}`).join('\n');
+  return {
+    title: chatTitle(`On ${from.identifier}: ${text.replace(/^(@[^:\n]{1,80}:\s*)/, '')}`),
+    description: [
+      `You were tagged on ${from.identifier} (“${from.title}”):`,
+      quoted,
+      `Read ${from.identifier} for the context, then answer in a comment on this ticket.`,
+    ].join('\n\n'),
+  };
+}
+export const askedNote = (asked: { name: string; identifier: string }[]) =>
+  `_${asked.map((a) => `${a.name} was asked in ${a.identifier}`).join('; ')}._`;
+
 // --------------------------------------------------------- crainframe ----
 // The board: the org chart, the cards that wait on a person, and each ticket
 // as a conversation. All of it derived from the same issue and agent

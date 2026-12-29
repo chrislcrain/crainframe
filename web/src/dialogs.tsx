@@ -7,22 +7,25 @@ import { kindOf } from './floor';
 import { ago, cardWhen, CHANNEL, icsFor } from './logic';
 import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot } from './ui';
 
-/** Run one write: a busy flag, and the error on screen if it fails. A write
- *  that landed but left a tagged agent asleep says so the same way. */
+/** Run one write: a busy flag, the error on screen if it fails, and a line
+ *  saying where a tagged agent was asked when the write brought one in. */
 function useAct() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [asked, setAsked] = useState<string | null>(null);
   const act = async (fn: () => Promise<unknown>): Promise<boolean> => {
     setBusy(true);
     setError(null);
+    setAsked(null);
     try {
       const r = await fn();
-      if (r && typeof r === 'object') setError(api.notWoken(r as { wakeError?: string | null }));
+      if (r && typeof r === 'object') setAsked(api.askedLine(r as api.Asked));
       return true;
     } catch (e) { setError((e as Error).message); return false; } finally { setBusy(false); }
   };
-  return { busy, error, act, setError };
+  return { busy, error, asked, act, setError };
 }
+const AskedNote = ({ text }: { text: string | null }) => (text ? <p class="ok" role="status" style={{ marginTop: 10 }}>{text}</p> : null);
 
 /** Load something when the dialog opens, and again every `everyMs` while it
  *  stays open (a thread is live: the agent may answer while you read). */
@@ -106,7 +109,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [confirm, setConfirm] = useState<null | 'send' | 'dismiss'>(null);
   const [copied, setCopied] = useState(false);
-  const { busy, error, act } = useAct();
+  const { busy, error, asked, act } = useAct();
   const who = card.contact ?? 'them';
   const channel = CHANNEL[card.channel ?? ''] ?? 'Message';
   const draft = m?.draft && !m.draft.noReply ? m.draft : null;
@@ -169,6 +172,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
           </Files>
         </>
       )}
+      <AskedNote text={asked} />
       <Err error={error} />
       {confirm === 'send' && (
         <div class="strip">
@@ -200,7 +204,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel }: { taskId: string; 
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const [why, setWhy] = useState('');
-  const { busy, error, act } = useAct();
+  const { busy, error, asked, act } = useAct();
   const questions = it.questions ?? [];
   const toggle = (qid: string, oid: string, multi: boolean) =>
     setPicked((s) => ({ ...s, [qid]: multi ? (s[qid]?.includes(oid) ? s[qid].filter((x) => x !== oid) : [...(s[qid] ?? []), oid]) : [oid] }));
@@ -223,6 +227,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel }: { taskId: string; 
           {(q.allowOther || q.options.length === 0) && <input class="fld" aria-label="Another answer" placeholder="Something else" value={other[q.id] ?? ''} onInput={(e) => setOther((s) => ({ ...s, [q.id]: e.currentTarget.value }))} style={{ marginTop: 6 }} />}
         </fieldset>
       ))}
+      <AskedNote text={asked} />
       <Err error={error} />
       {questions.length > 0 ? (
         <div class="strip-acts" style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 12 }}>
@@ -250,7 +255,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const [files, setFiles] = useState<File[]>([]);
   const [confirm, setConfirm] = useState(false);
   const [ticked, setTicked] = useState<Record<number, boolean>>({});
-  const { busy, error, act } = useAct();
+  const { busy, error, asked, act } = useAct();
   const cal = card.flow === 'calendar';
   const pending = t?.interactions.filter((i) => i.status === 'pending') ?? [];
   const steps = stepsOf(t?.sections.proposedAction);
@@ -298,12 +303,13 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
               <Comments comments={t.comments} empty="" />
             </details>
           )}
-          <label class="lab" style={{ marginTop: 12 }}>{cal ? 'Change something first, or leave a note' : 'Note for the ticket, optional'}
-            <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Anything the agent should know about how it went. @ tags another agent.'} />
+          <label class="lab" style={{ marginTop: 12 }}>Talk to {card.agent?.name ?? 'the agent'}
+            <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Ask a question or say how it went. @ tags another agent.'} />
           </label>
           <Files files={files} onChange={setFiles} />
         </>
       )}
+      <AskedNote text={asked} />
       <Err error={error} />
       {confirm
         ? <DismissStrip card={card} busy={busy} onKeep={() => setConfirm(false)} onDismiss={(r) => act(() => api.dismiss(card.id, r)).then((ok) => ok && done())} />
@@ -404,13 +410,13 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [made, setMade] = useState<string | null>(null);
-  const { busy, error, act } = useAct();
+  const { busy, error, asked, act } = useAct();
   const m = MODES.find((x) => x.id === mode)!;
   const card = convo ? board.cards.find((c) => c.id === convo.id) : undefined;
   const pending = t?.interactions.some((i) => i.status === 'pending');
   const send = () => act(async () => {
     setMade(null);
-    let woke: { wakeError?: string | null } = {};
+    let woke: api.Asked = {};
     if (convo && mode === 'message') {
       // The agent is the assignee, so the comment wakes it.
       woke = await api.postWithFiles(convo.id, text, files);
@@ -457,6 +463,7 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
         <button class="btn" style={{ marginLeft: 'auto' }} disabled={busy || board.readOnly || (!text.trim() && !files.length)} onClick={() => void send()}>{busy ? 'Sending…' : m.send}<Icon name="right" /></button>
       </Files>
       {made && <p class="ok" style={{ marginTop: 10 }}>{made}</p>}
+      <AskedNote text={asked} />
       <Err error={error} />
     </>
   );
@@ -470,15 +477,16 @@ export function ArtifactDialog({ artifact, onClose, onChanged }: { artifact: Art
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [sent, setSent] = useState(false);
-  const { busy, error, act } = useAct();
+  const { busy, error, asked, act } = useAct();
   const by = artifact.by?.name ?? 'the agent';
   const send = () => act(async () => {
     const body = `Revision request for the \`${artifact.key}\` document (“${artifact.title}”):\n\n${text.trim()}`;
-    await api.postWithFiles(artifact.issueId, body, files, artifact.by?.kind === 'agent' && artifact.by.id ? [artifact.by.id] : undefined);
+    const r = await api.postWithFiles(artifact.issueId, body, files, artifact.by?.kind === 'agent' && artifact.by.id ? [artifact.by.id] : undefined);
     setText('');
     setFiles([]);
     setSent(true);
     onChanged();
+    return r;
   });
   return (
     <Dialog label={artifact.title} onClose={onClose}>
@@ -498,6 +506,7 @@ export function ArtifactDialog({ artifact, onClose, onChanged }: { artifact: Art
         <button class="sec" style={{ marginLeft: 'auto' }} disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? 'Sending…' : 'Send revision'}<Icon name="right" /></button>
       </Files>
       {sent && <p class="ok" style={{ marginTop: 10 }}>Sent to {by} on {artifact.identifier}. The thread is under their conversations.</p>}
+      <AskedNote text={asked} />
       <Err error={error} />
       <div class="foot" style={{ justifyContent: 'flex-end' }}>
         {doc && <a class="btn" href={doc.paperclipUrl} target="_blank" rel="noreferrer">Open in Paperclip<Icon name="out" /></a>}

@@ -156,7 +156,7 @@ export const Err = ({ error }: { error: string | null }) => (error ? <p class="e
 
 /** A text box that tags agents. Typing `@` offers the agents by name (arrow
  *  keys and Enter or Tab to pick, Escape to dismiss); a line under the box
- *  says who the message will bring in. `skip` is the agent the message
+ *  says who gets a ticket of their own for it. `skip` is the agent the message
  *  already goes to, who needs no tag. Every other textarea attribute passes
  *  through. */
 export function MentionBox<T extends Named & { color?: string | null }>({ agents, skip, value, onInput, onKeyDown, ...rest }: {
@@ -207,7 +207,7 @@ export function MentionBox<T extends Named & { color?: string | null }>({ agents
           ))}
         </span>
       )}
-      {tagged.length > 0 && <span class="mnote" role="status">Brings in {tagged.map((a) => a.name).join(', ')}.</span>}
+      {tagged.length > 0 && <span class="mnote" role="status">Opens a ticket for {tagged.map((a) => a.name).join(', ')}.</span>}
     </span>
   );
 }

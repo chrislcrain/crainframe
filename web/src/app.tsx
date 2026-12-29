@@ -94,8 +94,8 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
       const out = await api.startChat(chief.id, text, files);
       type('');
       setFiles([]);
-      const asleep = api.notWoken(out);
-      setNote({ ok: !asleep, text: `Sent${out.identifier ? ` as ${out.identifier}` : ''}. ${asleep ?? `It is the newest conversation with ${name}.`}`, id: out.id });
+      const asked = api.askedLine(out);
+      setNote({ ok: true, text: `Sent${out.identifier ? ` as ${out.identifier}` : ''}. ${asked ?? `It is the newest conversation with ${name}.`}`, id: out.id });
     } catch (e) {
       setNote({ ok: false, text: (e as Error).message });
     } finally {

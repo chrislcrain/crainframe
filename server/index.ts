@@ -16,7 +16,7 @@ import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipErr
 import { createRelay, RelayError } from './relay.js';
 import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
-  addressComment, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
+  addressComment, askTicket, askedNote, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
 } from './shape.js';
 import { mentionedAgents } from '../shared/mentions.js';
 
@@ -463,32 +463,28 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     return c.json(await messages.send(c.req.param('id'), body));
   });
 
-  /** Wake each agent on a ticket. What was written is already in Paperclip, so
-   *  a wake that fails is reported, not thrown: the page says so once, and
-   *  nothing else would. */
-  const wakeAll = async (c: Parameters<typeof annotate>[0], wake: string[], issueId: string, commentId: string | null, ticket: string) => {
-    const failed: string[] = [];
-    if (!wake.length) return failed;
+  /** Open a ticket for each agent tagged on one it does not own (see
+   *  `askTicket`). Assigning it is what wakes the agent. */
+  const askAll = async (c: Parameters<typeof annotate>[0], ask: string[], from: { identifier: string; title: string }, text: string) => {
+    const asked: { agentId: string; name: string; id: string; identifier: string }[] = [];
+    if (!ask.length) return asked;
     const agents = await names();
-    for (const a of wake) {
-      let err: string | null = null;
-      await pc.wakeAgent(a, issueId, commentId).catch((e: Error) => { err = e.message; });
-      metrics.agentWakes.inc({ outcome: err ? 'error' : 'ok' });
-      if (err) {
-        failed.push(`${agents[a] ?? 'agent'}: ${err}`);
-        log.warn({ ticket, agent_id: a, error: errorText(err) }, 'written, but the addressed agent was not woken');
-      }
+    for (const a of ask) {
+      const out = await pc.createIssue({ ...askTicket(from, text), assigneeAgentId: a, status: 'todo' });
+      asked.push({ agentId: a, name: agents[a] ?? 'agent', id: String(out.id ?? ''), identifier: typeof out.identifier === 'string' ? out.identifier : 'a new ticket' });
     }
-    annotate(c, { wake: failed.length ? 'failed' : 'ok' });
-    return failed;
+    annotate(c, { asked: asked.length });
+    cache.invalidate('issues:');
+    return asked;
   };
 
   // A comment, optionally for agents other than the assignee. They are named
   // two ways: `@Agent` typed in the text, or `toAgentIds` from the page (a
-  // revision request knows its author). Each one is woken on this ticket.
-  // Agents named only by id are put in front as `@<Agent>: <text>`, so every
-  // agent reading the thread knows whom it is for. The assignee is woken by
-  // Paperclip for any comment, so it needs no wake and no address.
+  // revision request knows its author). Each one gets a ticket of its own
+  // with the words (`askAll`), and the comment ends by saying where. Agents
+  // named only by id are put in front as `@<Agent>: <text>`, so every agent
+  // reading the thread knows whom it is for. The assignee is woken by
+  // Paperclip for any comment, so it needs neither.
   app.post('/api/tasks/:id/comments', async (c) => {
     const id = c.req.param('id');
     annotate(c, { action: 'comment', ticket: id });
@@ -497,8 +493,9 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     const ids = Array.isArray(attachmentIds) ? attachmentIds : [];
     if (ids.length > MAX_FILES || !ids.every((x) => typeof x === 'string' && UUID.test(x))) return c.json({ error: 'bad attachmentIds' }, 400);
     let text = body.trim();
-    let wake: string[] = [];
+    let ask: string[] = [];
     let to: string[] = [];
+    let from = { identifier: id, title: '' };
     if (toAgentIds !== undefined && toAgentIds !== null) {
       if (!Array.isArray(toAgentIds) || toAgentIds.length > MAX_ADDRESSEES || !toAgentIds.every((x) => typeof x === 'string' && UUID.test(x))) {
         return c.json({ error: 'bad toAgentIds' }, 400);
@@ -512,18 +509,17 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
       if (to.length || tagged.length) {
         const issue = await pc.getIssue(id);
         if (!issue) return c.json({ error: 'not found' }, 404);
+        from = { identifier: String(issue.identifier ?? id), title: String(issue.title ?? '') };
         const unnamed = to.filter((a) => !tagged.includes(a));
-        wake = [...new Set([...to, ...tagged])].filter((a) => a !== issue.assigneeAgentId).slice(0, MAX_ADDRESSEES);
-        if (unnamed.some((a) => wake.includes(a))) text = addressComment(unnamed.map((a) => agents[a]), text);
+        ask = [...new Set([...to, ...tagged])].filter((a) => a !== issue.assigneeAgentId).slice(0, MAX_ADDRESSEES);
+        if (unnamed.some((a) => ask.includes(a))) text = addressComment(unnamed.map((a) => agents[a]), text);
       }
     }
-    annotate(c, { chars: text.length, attachments: ids.length, addressed: wake.length });
-    const out = await pc.createComment(id, text, ids as string[]);
-    const issueId = wake.length ? String(out.issueId ?? (await pc.getIssue(id))?.id ?? id) : id;
-    const failed = await wakeAll(c, wake, issueId, typeof out.id === 'string' ? out.id : null, id);
-    const wakeError = failed.length ? failed.join('; ') : null;
+    annotate(c, { chars: text.length, attachments: ids.length, addressed: ask.length });
+    const asked = await askAll(c, ask, from, text);
+    const out = await pc.createComment(id, asked.length ? `${text}\n\n${askedNote(asked)}` : text, ids as string[]);
     await afterWrite(id);
-    return c.json({ ...out, wakeError });
+    return c.json({ ...out, asked });
   });
 
   // Upload one or more files to a ticket (multipart, field `file`). They sit
@@ -615,12 +611,13 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
       for (const f of files) ids.push(String((await pc.uploadAttachment(id, f)).id));
       await pc.createComment(id, `Attached ${files.length === 1 ? 'a file' : `${files.length} files`}: ${files.map((f) => f.name).join(', ')}`, ids);
     }
-    // Other agents tagged in the message are woken on the new ticket; the
-    // one it is assigned to is woken by the assignment.
-    const tagged = text.includes('@') ? mentioned(text, await names()).filter((a) => a !== agentId).slice(0, MAX_ADDRESSEES) : [];
-    annotate(c, { addressed: tagged.length });
-    const failed = id ? await wakeAll(c, tagged, id, null, id) : [];
-    return c.json({ id, identifier: typeof out.identifier === 'string' ? out.identifier : null, wakeError: failed.length ? failed.join('; ') : null });
+    // Other agents tagged in the message each get a ticket of their own; the
+    // one this is assigned to is woken by the assignment.
+    const tagged = id && text.includes('@') ? mentioned(text, await names()).filter((a) => a !== agentId).slice(0, MAX_ADDRESSEES) : [];
+    const identifier = typeof out.identifier === 'string' ? out.identifier : null;
+    const asked = await askAll(c, tagged, { identifier: identifier ?? id, title: chatTitle(text) }, text);
+    if (asked.length) await pc.createComment(id, askedNote(asked), []);
+    return c.json({ id, identifier, asked });
   });
 
   app.post('/api/tasks/:id/interactions/:iid/respond', async (c) => {

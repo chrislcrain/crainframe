@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { askedNote, askTicket } from '../server/shape';
 import { mentionChoices, mentionedAgents, mentionQuery } from '../shared/mentions';
 
 const agents = [
@@ -60,5 +61,22 @@ describe('mentionChoices', () => {
   });
   it('offers nothing once the letters ran past every name', () => {
     expect(names('Planner and')).toEqual([]);
+  });
+});
+
+describe('askTicket', () => {
+  const from = { identifier: 'ACME-12', title: 'Venue contract' };
+  it('carries the words, quoted, and points back at the ticket', () => {
+    const t = askTicket(from, '@Planner can you check the dates?\nBoth of them.');
+    expect(t.title).toBe('On ACME-12: @Planner can you check the dates?');
+    expect(t.description).toContain('You were tagged on ACME-12 (“Venue contract”):');
+    expect(t.description).toContain('> @Planner can you check the dates?\n> Both of them.');
+    expect(t.description).toContain('answer in a comment on this ticket');
+  });
+  it('drops a leading address from the title', () => {
+    expect(askTicket(from, '@Archivist: file this').title).toBe('On ACME-12: file this');
+  });
+  it('says on the original where each agent was asked', () => {
+    expect(askedNote([{ name: 'Planner', identifier: 'ACME-13' }, { name: 'Scout', identifier: 'ACME-14' }])).toBe('_Planner was asked in ACME-13; Scout was asked in ACME-14._');
   });
 });
