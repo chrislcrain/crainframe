@@ -14,6 +14,17 @@ describe('CRAINFRAME_READONLY', () => {
       expect(((await res.json()) as { error: string }).error).toMatch(/read-only/);
     }
   });
+  it('refuses deleting an artifact too', async () => {
+    const res = await app.request('/api/tasks/x/documents/plan', { method: 'DELETE' });
+    expect(res.status).toBe(403);
+  });
+  it('never deletes a housekeeping document, read-only or not', async () => {
+    const open = buildApp(loadConfig(env));
+    for (const key of ['crainframe-pins', 'continuation-summary', 'bad key!']) {
+      const res = await open.request(`/api/tasks/x/documents/${encodeURIComponent(key)}`, { method: 'DELETE' });
+      expect([key, res.status]).toEqual([key, 400]);
+    }
+  });
   it('is off unless asked for', () => {
     expect(loadConfig(env).readOnly).toBe(false);
   });

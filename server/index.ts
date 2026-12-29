@@ -12,7 +12,7 @@ import { createLive } from './live.js';
 import { createSettings } from './settings.js';
 import { createMessages, MessageError } from './messages.js';
 import { annotate, degraded, errorText, getLogger, httpObservability, metrics, setupObservability, type ObservedEnv } from './observability.js';
-import { configureHousekeeping, createTransport, PaperclipError, safeName, type UploadFile } from './paperclip.js';
+import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipError, safeName, type UploadFile } from './paperclip.js';
 import { createRelay, RelayError } from './relay.js';
 import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
@@ -340,7 +340,8 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   // Documents agents wrote, newest change first.
   app.get('/api/artifacts', async (c) => {
     const [agents, rows] = await Promise.all([names(), cache.get('artifacts', () => pc.listRecentDocuments(60))]);
-    const artifacts = rows.map((r) => normalizeArtifact(r, agents)).filter((a): a is Artifact => a !== null).slice(0, 40);
+    const artifacts = rows.map((r) => normalizeArtifact(r, agents)).filter((a): a is Artifact => a !== null)
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 40);
     return c.json({ artifacts });
   });
 
@@ -374,6 +375,19 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   app.get('/api/tasks/:id', async (c) => {
     const body = await loadDetail(c.req.param('id'));
     return body ? c.json(body) : c.json({ error: 'not found' }, 404);
+  });
+
+  // Delete an artifact: the document leaves its ticket in Paperclip, for
+  // good. Housekeeping documents (drafts, briefs, pins) are not artifacts and
+  // cannot be deleted from here.
+  app.delete('/api/tasks/:id/documents/:key', async (c) => {
+    const id = c.req.param('id'), key = c.req.param('key');
+    annotate(c, { action: 'delete_document', ticket: id });
+    if (!/^[A-Za-z0-9_.-]{1,80}$/.test(key) || isHousekeepingKey(key)) return c.json({ error: 'not an artifact' }, 400);
+    await pc.deleteDocument(id, key);
+    cache.invalidate('artifacts');
+    cache.invalidate(`detail:${id}`);
+    return c.json({ ok: true });
   });
 
   // After a write, refetch that ticket's thread right away (so the reply

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'preact/hooks';
 import type { AgentNode, Artifact, Board, Card, KindDef, LiveEvent } from '../../shared/types';
+import * as api from './api';
 import { ago, cardWhen, clock, endsOf, layoutChart, routePath } from './logic';
 import { Chip, Icon, Robot } from './ui';
 
@@ -143,7 +144,39 @@ export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => vo
   );
 }
 
-export function Artifacts({ artifacts, error, onOpen }: { artifacts: Artifact[] | null; error: string | null; onOpen: (a: Artifact) => void }) {
+/** One artifact: open it, or delete it from Paperclip (asked twice, since
+ *  the document is gone for good). */
+function ArtifactRow({ a, canDelete, onOpen, onDeleted }: { a: Artifact; canDelete: boolean; onOpen: (a: Artifact) => void; onDeleted: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const del = () => {
+    setBusy(true);
+    api.deleteArtifact(a.issueId, a.key).then(onDeleted, (e: Error) => { setError(e.message); setBusy(false); });
+  };
+  return (
+    <div class="art">
+      <button class="row" onClick={() => onOpen(a)} style={{ alignItems: 'flex-start' }}>
+        <span class="av" style={{ width: 32, height: 32, borderRadius: 10, background: '#ffffff0f', color: '#b3b9c6' }}><Icon name="doc" /></span>
+        <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
+          <span style={{ fontSize: 13.5, fontWeight: 550, lineHeight: 1.35 }}>{a.title}</span>
+          <span style={{ fontSize: 11.5, color: '#929aaa' }}>{a.by?.name ?? 'Paperclip'} · {a.identifier} · {ago(a.updatedAt)}</span>
+        </span>
+      </button>
+      {canDelete && !asking && <button class="del" aria-label={`Delete ${a.title}`} title="Delete" onClick={() => setAsking(true)}><Icon name="trash" /></button>}
+      {asking && (
+        <p class="ask" role="alert">
+          <span>{error ? `Could not delete: ${error}` : 'Delete this document from Paperclip for good?'}</span>
+          <button class="sec danger" disabled={busy} onClick={del}>{busy ? 'Deleting…' : 'Delete'}</button>
+          <button class="sec" disabled={busy} onClick={() => { setAsking(false); setError(null); }}>Keep</button>
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** What the agents wrote, newest first. */
+export function Artifacts({ artifacts, error, canDelete, onOpen, onChanged }: { artifacts: Artifact[] | null; error: string | null; canDelete: boolean; onOpen: (a: Artifact) => void; onChanged: () => void }) {
   return (
     <aside id="artifacts" class="pane" aria-label="Artifacts" style={{ flex: '1 1 280px', minWidth: 0, boxSizing: 'border-box' }}>
       <h2 class="ct" style={{ marginBottom: 12 }}>Artifacts</h2>
@@ -151,38 +184,20 @@ export function Artifacts({ artifacts, error, onOpen }: { artifacts: Artifact[] 
       {!error && artifacts === null && <p class="skel">Reading what the agents wrote…</p>}
       {artifacts?.length === 0 && <p class="muted">No agent has written a document yet. Ask one for an artifact from its conversations.</p>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {artifacts?.map((a) => (
-          <button class="row" key={`${a.issueId}:${a.key}`} onClick={() => onOpen(a)} style={{ alignItems: 'flex-start' }}>
-            <span class="av" style={{ width: 32, height: 32, borderRadius: 10, background: '#ffffff0f', color: '#b3b9c6' }}><Icon name="doc" /></span>
-            <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-              <span style={{ fontSize: 13.5, fontWeight: 550, lineHeight: 1.35 }}>{a.title}</span>
-              <span style={{ fontSize: 11.5, color: '#929aaa' }}>{a.by?.name ?? 'Paperclip'} · {a.identifier} · {ago(a.updatedAt)}</span>
-            </span>
-          </button>
-        ))}
+        {artifacts?.map((a) => <ArtifactRow key={`${a.issueId}:${a.key}`} a={a} canDelete={canDelete} onOpen={onOpen} onDeleted={onChanged} />)}
       </div>
     </aside>
   );
 }
 
-export function Floor({ board, artifacts, artifactsError, feed, current, running, onAgent, onCard, onArtifact }: {
+export function Floor({ board, artifacts, artifactsError, feed, current, running, onAgent, onCard, onArtifact, onArtifactsChanged }: {
   board: Board; artifacts: Artifact[] | null; artifactsError: string | null; feed: LiveEvent[]; current: LiveEvent | null; running: Set<string>;
-  onAgent: (id: string) => void; onCard: (c: Card) => void; onArtifact: (a: Artifact) => void;
+  onAgent: (id: string) => void; onCard: (c: Card) => void; onArtifact: (a: Artifact) => void; onArtifactsChanged: () => void;
 }) {
-  const waiting = board.cards.filter((c) => !c.stalled).length;
-  const fact = (dt: string, dd: string) => (
-    <div><dt style={{ fontSize: 10, letterSpacing: '.12em', textTransform: 'uppercase', color: '#929aaa', marginBottom: 4 }}>{dt}</dt><dd style={{ margin: 0, fontSize: 13 }}>{dd}</dd></div>
-  );
   return (
     <main>
       <header style={{ margin: '0 4px 26px' }}>
-        <h1 style={{ margin: '0 0 9px', lineHeight: 1.18 }}><img src="/logo-word.png" alt="Crainframe" style={{ display: 'block', height: 46, maxWidth: '100%', objectFit: 'contain', objectPosition: 'left', mixBlendMode: 'screen' }} /></h1>
-        <p style={{ color: '#929aaa', fontSize: 13, lineHeight: 1.6, maxWidth: '60ch' }}>Every agent {board.companyName ? `at ${board.companyName}` : 'in Paperclip'}, who is acting on whose work right now, and what is waiting on you.</p>
-        <dl style={{ display: 'flex', flexWrap: 'wrap', gap: '10px 26px', margin: '18px 0 0' }}>
-          {fact('Agents', `${board.agents.length} in the company`)}
-          {fact('Waiting on you', `${waiting} open`)}
-          {fact('Artifacts', artifacts ? `${artifacts.length} recent` : '…')}
-        </dl>
+        <h1 style={{ margin: 0, lineHeight: 1.18 }}><img src="/logo-word.png" alt="Crainframe" style={{ display: 'block', height: 46, maxWidth: '100%', objectFit: 'contain', objectPosition: 'left', mixBlendMode: 'screen' }} /></h1>
       </header>
       {board.readOnly && <p class="banner">Read-only run: you can look at everything, and every write is refused.</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
@@ -198,7 +213,7 @@ export function Floor({ board, artifacts, artifactsError, feed, current, running
           </section>
           <Cards board={board} onOpen={onCard} />
         </div>
-        <Artifacts artifacts={artifacts} error={artifactsError} onOpen={onArtifact} />
+        <Artifacts artifacts={artifacts} error={artifactsError} canDelete={!board.readOnly} onOpen={onArtifact} onChanged={onArtifactsChanged} />
       </div>
     </main>
   );

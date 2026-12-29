@@ -50,6 +50,7 @@ export interface Transport {
   createIssue(input: NewIssue): Promise<RawRecord>;
   /** Create or replace an issue document (markdown). */
   putDocument(issueId: string, key: string, body: string, title?: string): Promise<RawRecord>;
+  deleteDocument(issueId: string, key: string): Promise<void>;
   /** Agent runs Paperclip associates with the issue, newest first. API only. */
   listRuns(issueId: string): Promise<RawRecord[]>;
   /** A run's raw log (NDJSON), up to `limitBytes`. API only; the CLI has no
@@ -174,6 +175,7 @@ export function createTransport(cfg: Config): Transport {
     updateIssue: api.updateIssue.bind(api),
     createIssue: api.createIssue.bind(api),
     putDocument: api.putDocument.bind(api),
+    deleteDocument: api.deleteDocument.bind(api),
     listRuns: api.listRuns.bind(api),
     getRunLog: api.getRunLog.bind(api),
     wakeAgent: api.wakeAgent.bind(api),
@@ -285,6 +287,7 @@ class RestTransport implements Transport {
   putDocument(id: string, key: string, body: string, title?: string) {
     return this.request<RawRecord>('PUT', `/api/issues/${id}/documents/${encodeURIComponent(key)}`, { format: 'markdown', body, title });
   }
+  async deleteDocument(id: string, key: string) { await this.request('DELETE', `/api/issues/${id}/documents/${encodeURIComponent(key)}`); }
   async listRuns(id: string) { return asArray(await this.request('GET', `/api/issues/${id}/runs`)); }
   async getRunLog(runId: string, limitBytes: number) {
     const out = await this.request<{ content?: unknown }>('GET', `/api/heartbeat-runs/${encodeURIComponent(runId)}/log?offset=0&limitBytes=${limitBytes}`);
@@ -418,6 +421,7 @@ class CliTransport implements Transport {
     if (title) args.push('--title', title);
     return (await this.run(args)) as RawRecord;
   }
+  async deleteDocument(): Promise<void> { throw new PaperclipError(501, 'deleting a document needs the REST transport (set PAPERCLIP_API_KEY)'); }
   async listRuns(id: string) { return asArray(await this.run(['issue', 'runs', id])); }
   async getRunLog(): Promise<string> {
     throw new PaperclipError(501, 'run transcripts need the REST transport (set PAPERCLIP_API_KEY)');
