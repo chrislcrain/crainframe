@@ -155,7 +155,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
   return (
     <>
       <Steps steps={[`${card.agent?.name ?? 'The agent'} drafts`, 'You review', gmail ? 'You send from Gmail' : 'Sent from your account', 'Ticket closes']} at={1} />
-      <div role="tablist" aria-label="Conversation" style={{ display: 'flex', gap: 2, borderBottom: '1px solid #ffffff1f', marginBottom: 14 }}>
+      <div class="tabs" role="tablist" aria-label="Parts of this card">
         <button class="tab" role="tab" aria-selected={tab === 'thread'} onClick={() => setTab('thread')}>{who} · {channel}</button>
         <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{card.agent?.name ?? 'Agent'}{m?.comments.length ? ` · ${m.comments.length}` : ''}</button>
       </div>
@@ -375,7 +375,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
       <Err error={loadError} />
       {t && (
         <>
-          <div role="tablist" style={{ display: 'flex', gap: 4, borderBottom: '1px solid #ffffff14', marginTop: 10 }}>
+          <div class="tabs" role="tablist" aria-label="Parts of this card">
             <button class="tab" role="tab" aria-selected={tab === 'main'} onClick={() => setTab('main')}>{k.label}{pending.length ? ` · ${pending.length} waiting` : ''}</button>
             {m && <button class="tab" role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>}
             <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{agentName}{t.comments.length ? ` · ${t.comments.length}` : ''}</button>

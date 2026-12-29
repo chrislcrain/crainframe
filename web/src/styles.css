@@ -178,3 +178,46 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .blurb b{font-size:14px;letter-spacing:-.01em}.blurb p{margin:4px 0 10px;font-size:12.5px;line-height:1.5;color:#c5cad6}
 @keyframes popA{from{opacity:0;scale:.92}to{opacity:1;scale:1}}
 @media (prefers-reduced-motion:reduce){.blurb{animation:none}}
+
+/* ---- pop-ups: soft edges ------------------------------------------------
+   Panels are lit from a corner and their outlines fade out; rules fade at
+   both ends; anything that scrolls dissolves into its edge, by how far it
+   has been scrolled. */
+@property --ft{syntax:'<length>';inherits:false;initial-value:0px}
+@property --fb{syntax:'<length>';inherits:false;initial-value:0px}
+@property --et{syntax:'<number>';inherits:true;initial-value:0}
+@property --eb{syntax:'<number>';inherits:true;initial-value:0}
+@keyframes edges{0%{--ft:0px;--fb:44px}10%{--ft:44px}90%{--fb:44px}100%{--ft:44px;--fb:0px}}
+@keyframes fdedges{0%{--et:0;--eb:1}6%{--et:1}94%{--eb:1}100%{--et:1;--eb:0}}
+.fd{--pane:#171c24;border:1px solid transparent;scrollbar-width:thin;scrollbar-color:#ffffff1f transparent;
+  background:radial-gradient(110% 55% at 0% 0%,color-mix(in srgb,var(--acc) 15%,transparent),transparent 62%) padding-box,radial-gradient(90% 45% at 100% 100%,#8b7cf61f,transparent 60%) padding-box,linear-gradient(var(--pane),var(--pane)) padding-box,linear-gradient(165deg,#ffffff52,#ffffff12 38%,#ffffff05 70%,color-mix(in srgb,var(--acc) 30%,transparent)) border-box;
+  box-shadow:0 40px 120px #000000a6,0 0 90px color-mix(in srgb,var(--acc) 9%,transparent)}
+.fd::before,.fd::after{content:"";display:block;position:sticky;z-index:4;height:56px;pointer-events:none;margin-inline:-24px}
+.fd::before{top:-24px;margin-top:-24px;margin-bottom:-32px;border-radius:28px 28px 0 0;background:linear-gradient(var(--pane),#171c2400);opacity:var(--et)}
+.fd::after{bottom:-24px;margin-bottom:-24px;margin-top:-32px;border-radius:0 0 28px 28px;background:linear-gradient(#171c2400,var(--pane));opacity:var(--eb)}
+.thread{scrollbar-width:thin;scrollbar-color:#ffffff1f transparent;padding:6px 4px 14px;
+  -webkit-mask-image:linear-gradient(#0000,#000 var(--ft),#000 calc(100% - var(--fb)),#0000);mask-image:linear-gradient(#0000,#000 var(--ft),#000 calc(100% - var(--fb)),#0000)}
+@supports (animation-timeline:scroll()){
+  .thread{animation:edges linear both;animation-timeline:scroll(self)}
+  .fd{animation:fdin .3s cubic-bezier(.16,1,.3,1),fdedges linear both;animation-timeline:auto,scroll(self)}
+}
+@media (prefers-reduced-motion:reduce){@supports (animation-timeline:scroll()){
+  .thread{animation:edges linear both!important;animation-timeline:scroll(self)!important}
+  .fd{animation:fdedges linear both!important;animation-timeline:scroll(self)!important}
+}}
+.fd .sect.chatbox .thread{padding:6px 4px 14px;border:0;border-radius:0;background:none;max-height:min(300px,34vh)}
+.tabs{display:flex;gap:4px;margin:10px 0 14px;border-bottom:1px solid;border-image:linear-gradient(90deg,#ffffff2e,#ffffff14 55%,transparent) 1}
+.tab{transition:color .2s}.tab[aria-selected=true]{border-bottom-color:transparent;background:linear-gradient(90deg,transparent,var(--acc) 20%,var(--acc) 80%,transparent) bottom/100% 2px no-repeat;text-shadow:0 0 18px color-mix(in srgb,var(--acc) 60%,transparent)}
+.fd .sect-h{border-bottom:1px solid;border-image:linear-gradient(90deg,#ffffff2e,#ffffff10 60%,transparent) 1}
+.foot{border-top:1px solid;border-image:linear-gradient(90deg,transparent,#ffffff26 18%,#ffffff26 82%,transparent) 1}
+.bub-body{border:0;background:linear-gradient(140deg,#ffffff12,#ffffff07);box-shadow:inset 0 1px 0 #ffffff12}
+.bub-row.me .bub-body{background:linear-gradient(140deg,color-mix(in srgb,var(--acc) 30%,transparent),color-mix(in srgb,var(--acc) 14%,transparent))}
+.bub-row.sys .bub-body{background:none;box-shadow:none;color:#929aaa;text-align:center}
+.block{background:linear-gradient(100deg,#ffffff0d,#ffffff03 80%,transparent)}
+.draft,.strip{border:1px solid transparent;border-radius:18px;padding:14px 16px;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--acc) 15%,#171c24),color-mix(in srgb,var(--acc) 3%,#171c24) 75%) padding-box,linear-gradient(150deg,color-mix(in srgb,var(--acc) 75%,transparent),color-mix(in srgb,var(--acc) 12%,transparent) 45%,transparent 80%) border-box;
+  box-shadow:0 14px 40px -18px color-mix(in srgb,var(--acc) 55%,transparent)}
+.strip.danger{background:linear-gradient(150deg,#ff6b6b24,#ff6b6b08 75%) padding-box,linear-gradient(150deg,#ff6b6b99,#ff6b6b1a 45%,transparent 80%) border-box;box-shadow:0 14px 40px -18px #ff6b6b66}
+.fd .fld{border-color:#ffffff14;background:#0000002b;transition:border-color .2s,box-shadow .2s}
+.fd .fld:focus{outline:none;border-color:color-mix(in srgb,var(--acc) 60%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent),0 0 26px color-mix(in srgb,var(--acc) 18%,transparent)}
+.steps li{border-color:transparent;background:#ffffff0a}
