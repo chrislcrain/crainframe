@@ -158,9 +158,9 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 
 /* home: the words sit on the galaxy, and an agent's blurb floats by its light */
 /* the mark with the name under it */
-.brand{display:inline-flex;flex-direction:column;align-items:center;gap:12px;margin:0 0 28px}
-.brand img:first-child{display:block;height:112px;mix-blend-mode:screen}
-.brand img:last-child{display:block;height:24px;mix-blend-mode:screen}
+.brand{display:inline-flex;flex-direction:column;align-items:center;gap:16px;margin:0 0 28px}
+.brand img:first-child{display:block;height:clamp(150px,19vh,210px)}
+.brand img:last-child{display:block;height:clamp(32px,4.2vh,46px)}
 .hero .hello{text-shadow:0 2px 22px #06080d,0 0 6px #06080d}
 .blurb{position:absolute;left:0;top:0;z-index:3;width:min(300px,calc(100% - 24px));box-sizing:border-box;display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:18px;border:1px solid #ffffff2e;background:#0b0e14e0;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 18px 50px #000a,0 0 0 1px #2d9cff22;animation:popA .28s cubic-bezier(.22,1,.36,1)}
 .blurb b{font-size:14px;letter-spacing:-.01em}.blurb p{margin:4px 0 10px;font-size:12.5px;line-height:1.5;color:#c5cad6}

@@ -197,7 +197,7 @@ export function Floor({ board, artifacts, artifactsError, feed, current, running
   return (
     <main>
       <header style={{ margin: '0 4px 26px' }}>
-        <h1 style={{ margin: 0, lineHeight: 1.18 }}><img src="/logo-word.png" alt="Crainframe" style={{ display: 'block', height: 46, maxWidth: '100%', objectFit: 'contain', objectPosition: 'left', mixBlendMode: 'screen' }} /></h1>
+        <h1 style={{ margin: 0, lineHeight: 1.18 }}><img src="/logo-word.png" alt="Crainframe" style={{ display: 'block', height: 46, maxWidth: '100%', objectFit: 'contain', objectPosition: 'left' }} /></h1>
       </header>
       {board.readOnly && <p class="banner">Read-only run: you can look at everything, and every write is refused.</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>

@@ -179,7 +179,7 @@ export function App() {
         <nav class="rail" aria-label="Crainframe" style={{ width: side ? 208 : 68 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 0 14px 2px' }}>
             <img src="/logo-mark.png" alt="Crainframe" style={{ width: 40, height: 31, objectFit: 'contain', flex: 'none' }} />
-            {side && <img src="/logo-word.png" alt="" style={{ height: 15, mixBlendMode: 'screen' }} />}
+            {side && <img src="/logo-word.png" alt="" style={{ height: 15 }} />}
           </div>
           {nav('/', 'Home', 'home')}
           {nav('/agents', 'Agents', 'org')}
