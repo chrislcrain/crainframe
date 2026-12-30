@@ -1,6 +1,7 @@
 // Pure, render-time derivations: which robot an agent is, where it stands on
 // the chart, the path a hand-off takes across it, and how times read.
-import type { AgentAppearance, AgentNode, Board, Card, Conversation, LiveEvent, RigDef } from '../../shared/types';
+import { ADDRESS_RE, addressNames } from '../../shared/types';
+import type { AgentAppearance, AgentNode, Board, Card, Conversation, LiveEvent, RigDef, TaskDetail } from '../../shared/types';
 
 // How each agent is drawn, by id, from the last board read. Kept here so a
 // row or a chip that only holds an actor can still find its agent's colour.
@@ -317,4 +318,26 @@ export function eventSheet(rows: DetailRow[]): EventSheet | null {
     title: title?.value ?? null, start: detailValue(start.value), end: end ? detailValue(end.value) : null, zone: zone?.value ?? null,
     location: location ? detailValue(location.value) : null, notes: notes?.value ?? null, more: rows.filter((r) => !used.has(r)),
   };
+}
+
+/** Where a message to an agent stands, from the ticket alone: on its way to
+ *  whoever it was for (`routing`), being worked on (`working`), or sent a
+ *  while ago with nothing picked up (`quiet`). Null once the agent has
+ *  answered, the ticket is closed, or the message is old news. `to` is who
+ *  it went to when the message named someone other than the assignee. */
+export interface ReplyState { stage: 'routing' | 'working' | 'quiet'; to: string | null }
+const ROUTING_MS = 90_000, QUIET_MS = 15 * 60_000;
+export function replyState(t: Pick<TaskDetail, 'comments' | 'interactions' | 'working' | 'status' | 'createdAt'>, now = Date.now(), startedByYou = false): ReplyState | null {
+  if (t.status === 'done' || t.status === 'cancelled') return null;
+  const last = t.comments.at(-1);
+  const mine = last ? last.author.kind === 'user' : startedByYou;
+  const names = last && mine ? ADDRESS_RE.exec(last.body)?.[1] : undefined;
+  const to = names ? addressNames(names).join(', ') : null;
+  if (t.working) return { stage: 'working', to: null };
+  if (!mine) return null;
+  const since = last?.createdAt ?? t.createdAt;
+  // A card put on the ticket since then is the agent's answer.
+  if (t.interactions.some((i) => i.createdAt > since)) return null;
+  const age = now - Date.parse(since);
+  return age < ROUTING_MS ? { stage: 'routing', to } : age < QUIET_MS ? { stage: 'quiet', to } : null;
 }

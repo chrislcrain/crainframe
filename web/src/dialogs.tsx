@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, fileKind, icsFor, sizeLabel } from './logic';
+import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, fileKind, icsFor, replyState, sizeLabel } from './logic';
 import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -45,6 +45,31 @@ function useLoad<T>(load: () => Promise<T>, key: string, everyMs = 0) {
     return () => clearInterval(t);
   }, [key]);
   return { data, error, reload };
+}
+
+/** What happens to a message after it is sent, at the foot of the thread:
+ *  on its way, being worked on, or not picked up. While it is on its way or
+ *  being worked on the thread is read again every two seconds, so the answer
+ *  lands soon after it is written. */
+function Waiting({ t, agentName, sending, started, reload }: { t: TaskDetail | null; agentName: string; sending?: boolean; started?: boolean; reload: () => unknown }) {
+  const st = t ? replyState(t, Date.now(), started) : null;
+  const stage = sending ? 'sending' : st?.stage ?? null;
+  const fast = stage === 'routing' || stage === 'working';
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!fast) return;
+    const i = setInterval(() => { if (!document.hidden) { void reload(); tick((n) => n + 1); } }, 2000);
+    return () => clearInterval(i);
+  }, [fast, t?.id]);
+  const row = useRef<HTMLParagraphElement>(null);
+  useEffect(() => { row.current?.scrollIntoView({ block: 'nearest' }); }, [stage]);
+  if (!stage) return null;
+  const who = st?.to ?? agentName;
+  const line = stage === 'sending' ? 'Sending…'
+    : stage === 'routing' ? `Delivered. Routing to ${who}…`
+    : stage === 'working' ? `${agentName} is working on a reply…`
+    : `Delivered. ${who} has not picked it up yet.`;
+  return <p class={`wait ${stage}`} role="status" ref={row}>{stage === 'quiet' ? <span class="wait-off" /> : <span class="dots" aria-hidden="true"><i /><i /><i /></span>}{line}</p>;
 }
 
 const authorSide = (c: Comment) => (c.author.kind === 'user' ? 'me' : c.author.kind === 'system' ? 'sys' : 'them');
@@ -352,14 +377,14 @@ function Details({ rows }: { rows: DetailRow[] }) {
  *  agent put on it at the moment it did. A card still waiting is drawn in
  *  place, ready to answer; one already settled is a line saying how it
  *  ended. The stream opens at its newest end. */
-function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean }) {
+function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, reload }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean; sending?: boolean; reload: () => unknown }) {
   const box = useRef<HTMLDivElement>(null);
   const items = useMemo(() => [
     ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null })),
     ...t.interactions.filter((it) => !apart || it.status !== 'pending').map((it) => ({ at: it.createdAt, c: null as Comment | null, it })),
   ].sort((a, b) => a.at.localeCompare(b.at)), [t, apart]);
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
-  if (!items.length) return null;
+  if (!items.length) return <Waiting t={t} agentName={agentName} sending={sending} reload={reload} />;
   return (
     <div class="thread tall" ref={box} style={{ marginTop: 12 }}>
       {items.map(({ c, it }) => (c ? (
@@ -371,6 +396,7 @@ function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart }: { t: Tas
       ) : (
         <Bubble key={it!.id} who={`${it!.createdBy.name || agentName} · ${it!.title ?? 'a card'}`} side="sys" text={it!.resolution ?? it!.status} markdown when={ago(it!.resolvedAt ?? it!.createdAt)} />
       )))}
+      <Waiting t={t} agentName={agentName} sending={sending} reload={reload} />
     </div>
   );
 }
@@ -499,7 +525,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
           )}
           {tab === 'agent' && (
             <>
-          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} apart />
+          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} apart sending={busy && tab === 'agent'} reload={reload} />
           <label class="lab" style={{ marginTop: 12 }}>Talk to {card.agent?.name ?? 'the agent'}
             <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Ask a question or say how it went. @ tags another agent.'} />
           </label>
@@ -610,6 +636,8 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
   const [text, setText] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [made, setMade] = useState<string | null>(null);
+  /** The conversation this dialog just started: its first message is yours. */
+  const [started, setStarted] = useState<string | null>(null);
   const { busy, error, asked, act } = useAct();
   const m = MODES.find((x) => x.id === mode)!;
   const card = convo ? board.cards.find((c) => c.id === convo.id) : undefined;
@@ -625,7 +653,7 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
       const out = woke = await api.startChat(agent.id, text, files, mode);
       await onChanged();
       if (convo) setMade(`${mode === 'artifact' ? 'Asked' : 'Created'} as ${out.identifier ?? 'a new ticket'}. It is the newest conversation with ${agent.name}.`);
-      else onOpen(out.id);
+      else { setStarted(out.id); onOpen(out.id); }
     }
     setText('');
     setFiles([]);
@@ -644,9 +672,10 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
           <div class="thread" style={{ maxHeight: 'min(340px, 40vh)' }}>
             {t.description.trim() && <Bubble who={`${t.identifier} · how it started`} side="sys" text={t.description} markdown />}
             {t.comments.map((c) => <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)} />)}
-            {t.working && <p class="muted"><span class="live" style={{ display: 'inline-block', marginRight: 8 }} />{agent.name} is working on this…</p>}
+            <Waiting t={t} agentName={agent.name} sending={busy} started={started === t.id} reload={reload} />
           </div>
         )}
+        {!t && busy && <Waiting t={null} agentName={agent.name} sending reload={reload} />}
         {!convo && <p class="muted" style={{ padding: '40px 0', textAlign: 'center' }}>Start it off. A message, a task or an artifact.</p>}
       </div>
       {card && (pending || card.flow === 'reply') && (

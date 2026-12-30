@@ -95,7 +95,7 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
       type('');
       setFiles([]);
       const asked = api.askedLine(out);
-      setNote({ ok: true, text: `Sent${out.identifier ? ` as ${out.identifier}` : ''}. ${asked ?? `It is the newest conversation with ${name}.`}`, id: out.id });
+      setNote({ ok: true, text: `Delivered${out.identifier ? ` as ${out.identifier}` : ''}. ${asked ?? `Routing to ${name}; open it to watch the reply come in.`}`, id: out.id });
     } catch (e) {
       setNote({ ok: false, text: (e as Error).message });
     } finally {
@@ -119,6 +119,7 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 10 }}>
             {files.map((f, i) => <span class="fc" key={`${f.name}${i}`}>{f.name}<button aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></span>)}
+            {busy && <span class="wait" role="status" style={{ margin: 0 }}><span class="dots" aria-hidden="true"><i /><i /><i /></span>Sending to {name}…</span>}
             {note && <span style={{ fontSize: 12, color: note.ok ? '#3fbf7f' : '#ffb4b4' }} role="status">{note.text}{note.id && <> <button class="chip" style={{ minHeight: 28, marginLeft: 6, borderStyle: 'solid' }} onClick={() => onSent(note.id!)}>Open it</button></>}</span>}
             {board?.readOnly && <span class="muted" style={{ fontSize: 12 }}>Read-only run: sending is off.</span>}
           </div>

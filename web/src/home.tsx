@@ -9,6 +9,8 @@ interface Pulse { a: string | null; b: string | null; t0: number; c: string }
 interface Ripple { x: number; y: number; t0: number }
 
 const STARS = 34000, DUST = 1100;
+/** A phone draws fewer stars, and any screen that cannot keep up sheds more. */
+const STARS_SMALL = 11000, STARS_FLOOR = 4000, SLOW_MS = 21;
 const COLS = ['#ffffff', '#ffffff', '#cfe6ff', '#7cc0ff', '#2d9cff', '#ffb3b5', '#ff5a5e', '#c0b6ff', '#8fe9ff'];
 /** Wave number and speed of the swell that rolls out from the core. */
 const WK = 11, WS = 1.3;
@@ -81,6 +83,9 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
     const t0 = performance.now();
     const L = live.current;
     let raf = 0;
+    // How many stars are drawn. The stars are seeded evenly, so the first n are a thinner copy of the same galaxy.
+    let count = window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 820 ? STARS_SMALL : STARS;
+    let pace = 16, seen = 0, last = 0;
     const draw = (t: number, moving: boolean) => {
       const el = cv.current;
       if (!el) return;
@@ -117,7 +122,8 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       };
       cloud(0.5, 0.4, R * 0.5, 4, 0.2); cloud(0.62, 2.5, R * 0.46, 6, 0.13); cloud(0.55, 4.5, R * 0.5, 7, 0.17); cloud(0.9, 1.4, R * 0.4, 8, 0.1); cloud(0.85, 3.6, R * 0.42, 4, 0.12);
 
-      for (const s of stars) {
+      for (let i = 0; i < count; i++) {
+        const s = stars[i];
         // The swell: a wave rolls outward, lifting and brightening what it passes.
         const wave = Math.sin(s.r * WK - sec * WS), th = s.th + sec * s.w;
         const p = at(s.r + 0.013 * wave * (0.3 + s.r), th, s.z + 0.016 * s.r * Math.sin(th * 3 + sec * 0.8));
@@ -203,7 +209,15 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
         pop.style.visibility = 'visible';
       }
     };
-    const frame = (now: number) => { draw(now - t0, true); raf = requestAnimationFrame(frame); };
+    const frame = (now: number) => {
+      // Frames that keep coming late mean the screen cannot draw this many: shed a fifth and look again.
+      const dt = now - last;
+      last = now;
+      if (dt > 0 && dt < 250) { pace += (dt - pace) * 0.1; seen++; } else seen = 0;
+      if (seen > 45 && pace > SLOW_MS && count > STARS_FLOOR) { count = Math.max(STARS_FLOOR, Math.round(count * 0.8)); seen = 0; }
+      draw(now - t0, true);
+      raf = requestAnimationFrame(frame);
+    };
     const still = () => draw(9000, false);
     const start = () => { cancelAnimationFrame(raf); if (mq.matches) still(); else raf = requestAnimationFrame(frame); };
     L.redraw = () => { if (mq.matches) requestAnimationFrame(still); };

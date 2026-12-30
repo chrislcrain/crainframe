@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockLabel, dayLabel, detailRows, detailValue, eventSheet } from '../web/src/logic';
+import { clockLabel, dayLabel, detailRows, detailValue, eventSheet, replyState } from '../web/src/logic';
 
 const MD = [
   '- **Calendar:** Main',
@@ -71,5 +71,34 @@ describe('artifacts that are files', () => {
     expect(searchArtifacts(list, 'image maker').map((a) => a.title)).toEqual(['poster.png']);
     expect(searchArtifacts(list, 'trip').map((a) => a.title)).toEqual(['Plan']);
     expect(searchArtifacts(list, '  ')).toHaveLength(2);
+  });
+});
+
+describe('replyState', () => {
+  const at = (s: number) => new Date(Date.UTC(2030, 0, 1, 12, 0, s)).toISOString();
+  const now = Date.parse(at(30));
+  const say = (kind: 'user' | 'agent', s: number, body = 'hello') => ({ id: `c${s}`, createdAt: at(s), author: { kind, id: 'x', name: kind === 'user' ? 'You' : 'Scout' }, body, attachments: [] });
+  const t = (over: Record<string, unknown>) => ({ comments: [], interactions: [], working: false, status: 'todo', createdAt: at(0), ...over }) as unknown as Parameters<typeof replyState>[0];
+  it('says a message just sent is on its way', () => {
+    expect(replyState(t({ comments: [say('agent', 1), say('user', 20)] }), now)).toEqual({ stage: 'routing', to: null });
+  });
+  it('names whoever the message was addressed to', () => {
+    expect(replyState(t({ comments: [say('user', 20, '@Quill, @Pike: look at this')] }), now)?.to).toBe('Quill, Pike');
+  });
+  it('says the agent is working once a run holds the ticket', () => {
+    expect(replyState(t({ comments: [say('user', 20)], working: true }), now)?.stage).toBe('working');
+  });
+  it('goes away when the agent answers, with a comment or a card', () => {
+    expect(replyState(t({ comments: [say('user', 20), say('agent', 25)] }), now)).toBeNull();
+    expect(replyState(t({ comments: [say('user', 20)], interactions: [{ createdAt: at(25) }] }), now)).toBeNull();
+  });
+  it('says nothing picked it up after a while, then lets it go', () => {
+    expect(replyState(t({ comments: [say('user', 20)] }), now + 5 * 60_000)?.stage).toBe('quiet');
+    expect(replyState(t({ comments: [say('user', 20)] }), now + 60 * 60_000)).toBeNull();
+  });
+  it('treats a ticket with no comments as waiting only when you started it', () => {
+    expect(replyState(t({}), now)).toBeNull();
+    expect(replyState(t({}), now, true)?.stage).toBe('routing');
+    expect(replyState(t({ status: 'done' }), now, true)).toBeNull();
   });
 });
