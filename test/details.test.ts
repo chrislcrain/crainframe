@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clockLabel, consultLine, dayLabel, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
-import { helpersOf } from '../server/shape';
+import { clockLabel, consultLine, dayLabel, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
+import { configureShape, helpersOf, humanText, pendingAsk, shapeRules } from '../server/shape';
 
 const MD = [
   '- **Calendar:** Main',
@@ -133,5 +133,32 @@ describe('agents brought in on a ticket', () => {
     expect(consultLine(helpers)).toBe('checking with Quill and Pike');
     const over = { ...t, helpers: helpers.filter((h) => h.status === 'done') };
     expect(replyState(over, NOW.getTime())).toBeNull();
+  });
+});
+
+describe('a ticket description as a person reads it', () => {
+  const RAW = ['Key: filer|plan|12', '', 'Possible calendar entry: Dinner with Robin', 'From: robin', 'Raised: 2030-03-08 21:50 GMT by message `chat:abc123`', 'When: 2030-03-09 17:00:00+00:00 at the harbour', '', 'Filed by the filer (code). Read the thread with:', '- `chat|abc`', '', 'Close it with a last line `Outcome: added <id>`.', '', '## For agents', 'Do not change the lines above.'].join('\n');
+  it('drops the key, what the profile hides, and what sits under "For agents"', () => {
+    const was = shapeRules();
+    configureShape({ ...was, hideText: [/^Filed by the filer[^\n]*(?:\n- .*)*/gim, /^Close it with[^\n]*/gim, / by message `[^`]*`/gim] });
+    expect(humanText(RAW)).toBe('Possible calendar entry: Dinner with Robin\nFrom: robin\nRaised: 2030-03-08 21:50 GMT\nWhen: 2030-03-09 17:00:00+00:00 at the harbour');
+    configureShape(was);
+    expect(humanText('Just a note.\n\n---\n\nMore of it.')).toBe('Just a note.\n\n---\n\nMore of it.');
+  });
+  it('says dates the way a person does, in the reader\'s zone', () => {
+    const now = new Date('2030-03-01T12:00:00Z');
+    const said = friendlyDates('When: 2030-03-09 17:00:00+00:00 at the harbour', now, 'en-US');
+    expect(said).toMatch(/^When: \w{3}, Mar \d{1,2}, \d{1,2}:00 [AP]M at the harbour$/);
+    expect(friendlyDates('Due 2030-03-09.', now, 'en-US')).toBe('Due Sat, Mar 9.');
+    expect(friendlyDates('Booked 2030-03-09 19:30', now, 'en-US')).toBe('Booked Sat, Mar 9, 7:30 PM');
+    expect(friendlyDates('ref 12345-2030-03-09x and v2030-03', now, 'en-US')).toBe('ref 12345-2030-03-09x and v2030-03');
+    expect(friendlySummary('From: robin\nnot a label: here', now, 'en-US')).toBe('**From:** robin\nnot a label: here');
+  });
+  it('takes a card\'s line from the newest question still waiting', () => {
+    expect(pendingAsk([
+      { status: 'expired', createdAt: '2030-01-01T10:00:00Z', payload: { prompt: 'Old one?' } },
+      { status: 'pending', createdAt: '2030-01-01T11:00:00Z', payload: { prompt: 'Add **dinner** on Saturday at 7?' } },
+    ])).toBe('Add dinner on Saturday at 7?');
+    expect(pendingAsk([{ status: 'accepted', payload: { prompt: 'Done?' } }])).toBeNull();
   });
 });

@@ -65,6 +65,8 @@ interface ProfileFile {
   messages?: boolean;
   briefsTitle?: string;
   ignoreTitles?: string[];
+  /** Regular expressions (multi-line) for text in ticket descriptions that is for agents or code; matches are left out of what a person is shown. */
+  hideText?: string[];
   ignoreDocumentKeys?: string[];
   ignoreDocumentPrefixes?: string[];
   agents?: Record<string, AgentRuleFile>;
@@ -99,6 +101,7 @@ export interface Profile {
   briefsTitle: string | null;
   /** Titles of tickets that are housekeeping, on top of Paperclip's own routine marker. */
   ignoreTitles: RegExp[];
+  hideText: RegExp[];
   ignoreDocumentKeys: string[];
   ignoreDocumentPrefixes: string[];
   kinds: KindRule[];
@@ -212,6 +215,7 @@ export function buildProfile(file: ProfileFile, dir: string | null): Profile {
     messages,
     briefsTitle: file.briefsTitle?.trim() || null,
     ignoreTitles: (file.ignoreTitles ?? []).map((s) => re(s, 'ignoreTitles')),
+    hideText: (file.hideText ?? []).map((s) => { const r = re(s, 'hideText'); return new RegExp(r.source, 'gim'); }),
     ignoreDocumentKeys: file.ignoreDocumentKeys ?? [],
     ignoreDocumentPrefixes: file.ignoreDocumentPrefixes ?? [],
     kinds,

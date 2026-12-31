@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, consultLine, fileKind, helperLine, icsFor, replyState, sizeLabel } from './logic';
+import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
 import { Area, Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -496,7 +496,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
               {s.proposedAction && steps.length === 0 && <div class="block"><span class="ct">Proposed action</span><Markdown text={s.proposedAction} /></div>}
               {s.deadline && <div class="block"><span class="ct">Deadline</span><Markdown text={s.deadline} /></div>}
             </>
-          ) : t.description.trim() && <div class="block"><Markdown text={t.description} /></div>}
+          ) : (t.summary || t.description).trim() && <div class="block"><Markdown text={friendlySummary(t.summary || t.description)} /></div>}
           </details>
               {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} />)}
               {pending.length === 0 && <p class="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>Nothing is waiting for an answer here.{t.comments.length ? ` The conversation is under ${agentName}.` : ''}</p>}
@@ -681,7 +681,7 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
         {convo && !t && !loadError && <p class="skel">Reading the conversation…</p>}
         {t && (
           <div class="thread" style={{ maxHeight: 'min(340px, 40vh)' }}>
-            {t.description.trim() && <Bubble who={`${t.identifier} · how it started`} side="sys" text={t.description} markdown />}
+            {(t.summary || t.description).trim() && <Bubble who={`${t.identifier} · how it started`} side="sys" text={friendlySummary(t.summary || t.description)} markdown />}
             {t.comments.map((c) => <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)} />)}
             <Waiting t={t} agentName={agent.name} sending={busy} started={started === t.id} reload={reload} />
           </div>

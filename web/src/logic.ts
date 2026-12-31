@@ -361,3 +361,20 @@ export function consultLine(helpers: Helper[]): string {
 /** What one brought-in agent is doing, in a few words. */
 export const helperLine = (h: Helper): string =>
   h.status === 'done' ? 'answered' : h.working ? 'working on it now' : h.status === 'blocked' ? 'stuck' : h.status === 'in_review' ? 'waiting on you' : h.status === 'in_progress' ? 'has it, between runs' : 'asked, not started yet';
+
+const STAMP = /\b(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::\d{2}(?:\.\d+)?)?(?: ?(Z|GMT|UTC|[+-]\d{2}:?\d{2})(?![\w:]))?)?(?![\w-])/g;
+/** Machine timestamps in a line of text, said the way a person says them and
+ *  in this reader's own time zone: `2030-03-09 17:00:00+00:00` becomes
+ *  "Sat, Mar 9, 12:00 PM". A time with no zone is taken as written. */
+export function friendlyDates(text: string, now = new Date(), locale?: string): string {
+  return text.replace(STAMP, (all, y: string, m: string, d: string, hh?: string, mm?: string, zone?: string) => {
+    const z = !zone ? '' : /^[+-]/.test(zone) ? (zone.includes(':') ? zone : `${zone.slice(0, 3)}:${zone.slice(3)}`) : 'Z';
+    const when = new Date(hh ? `${y}-${m}-${d}T${hh}:${mm}:00${z}` : `${y}-${m}-${d}T12:00:00`);
+    if (Number.isNaN(when.getTime())) return all;
+    const date: Intl.DateTimeFormatOptions = { weekday: 'short', month: 'short', day: 'numeric', ...(when.getFullYear() === now.getFullYear() || Math.abs(when.getTime() - now.getTime()) < 120 * 86400e3 ? {} : { year: 'numeric' }) };
+    return when.toLocaleString(locale, hh ? { ...date, hour: 'numeric', minute: '2-digit' } : date);
+  });
+}
+/** A ticket's summary, ready to draw: dates as a person says them, and each "Label: value" line with its label set off. */
+export const friendlySummary = (text: string, now = new Date(), locale?: string): string =>
+  friendlyDates(text, now, locale).replace(/^([A-Z][A-Za-z ]{1,28}):[ \t]+(?=\S)/gm, '**$1:** ');

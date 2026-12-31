@@ -48,6 +48,8 @@ export interface ShapeRules {
   briefsTitle: string | null;
   ignoreTitles: RegExp[];
   kinds: KindRule[];
+  /** Text in a ticket's description that is for agents or code, not a person: each match is left out of `summary`. */
+  hideText?: RegExp[];
 }
 let rules: ShapeRules = { messages: false, briefsTitle: null, ignoreTitles: [], kinds: GENERIC_PROFILE().kinds };
 export function configureShape(next: ShapeRules): void { rules = next; }
@@ -166,6 +168,7 @@ export function normalizeIssue(raw: RawRecord, names: AgentNames, now: Date): Ta
     projectId: str(raw.projectId),
     parentId: str(raw.parentId),
     description,
+    summary: humanText(description),
     sections,
     deadline: parseDeadline(sections.deadline, now),
     routine: isRoutineIssue(raw),
@@ -649,6 +652,29 @@ export function cardKindOf(t: Task): KindRule {
 const plain = (md: string) => md.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`>#]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, s.lastIndexOf(' ', n) > n * 0.6 ? s.lastIndexOf(' ', n) : n)}…`);
 
+/** A ticket's description as a person reads it. Filing code and agents put
+ *  lines in a description for each other: a `Key:` line, and whatever sits
+ *  under a "For agents" heading. Those go, and so does
+ *  anything the profile's `hideText` matches. */
+export function humanText(description: string): string {
+  let s = description.replace(/\r\n/g, '\n');
+  const marker = /^(?:#{1,6}\s*for agents\b.*|for agents:?)\s*$/im.exec(s);
+  if (marker) s = s.slice(0, marker.index);
+  s = s.replace(/^key:[ \t].*$/gim, '');
+  for (const re of rules.hideText ?? []) s = s.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), '');
+  return s.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** What the newest card still waiting on a ticket asks, as one line; null when none is waiting or it does not say. */
+export function pendingAsk(interactions: RawRecord[]): string | null {
+  const waiting = interactions.filter((r) => r.status === 'pending').sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
+  if (!waiting) return null;
+  const p = (waiting.payload ?? {}) as RawRecord;
+  const first = Array.isArray(p.questions) ? (p.questions[0] as RawRecord | undefined) : undefined;
+  const said = str(p.prompt) ?? str(waiting.title) ?? str(first?.prompt) ?? str(first?.question) ?? str(waiting.summary);
+  return said ? cut(plain(said), 150) : null;
+}
+
 /** A line or two about a ticket, from the parts of its description that say the most. */
 export function previewOf(t: Task, max = 150): string {
   if (t.message && cardKindOf(t).flow === 'reply') {
@@ -656,7 +682,7 @@ export function previewOf(t: Task, max = 150): string {
     return `${who}${CHANNEL_LABEL[t.message.channel]}`;
   }
   const s = t.sections;
-  return cut(plain(s.proposedAction || s.whatChanged || s.whyItMatters || s.rest || t.description), max);
+  return cut(plain(s.proposedAction || s.whatChanged || s.whyItMatters || t.summary || t.description), max);
 }
 
 const CHANNEL_LABEL: Record<MessageChannel, string> = { imessage: 'iMessage', whatsapp: 'WhatsApp', gmail: 'Gmail' };

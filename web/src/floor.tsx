@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AgentNode, Artifact, Board, Card, KindDef, LiveEvent } from '../../shared/types';
 import * as api from './api';
-import { ago, cardWhen, clock, endsOf, layoutChart, routePath, fileKind, searchArtifacts } from './logic';
+import { ago, cardWhen, clock, endsOf, friendlyDates, layoutChart, routePath, fileKind, searchArtifacts } from './logic';
 import { Chip, Icon, Robot } from './ui';
 
 const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b' };
@@ -157,7 +157,7 @@ export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => vo
                 <span style={{ color: '#929aaa' }}>{cardWhen(c)}</span>
               </span>
               <span style={{ fontSize: 15, fontWeight: 550, lineHeight: 1.35, letterSpacing: '-.01em' }}>{c.title}</span>
-              <span style={{ fontSize: 12.5, lineHeight: 1.5, color: '#b3b9c6' }}>{c.sub}</span>
+              <span style={{ fontSize: 12.5, lineHeight: 1.5, color: '#b3b9c6' }}>{friendlyDates(c.sub)}</span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 'auto', paddingTop: 6, fontSize: 11.5, color: '#929aaa' }}>
                 <Chip agent={c.agent} />{c.agent?.name ?? 'Unassigned'} · {c.identifier}{c.duplicates.length ? ` · +${c.duplicates.length} filed twice` : ''}
               </span>

@@ -16,7 +16,7 @@ import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipErr
 import { createRelay, RelayError } from './relay.js';
 import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
-  addressComment, askTicket, askedNote, helpersOf, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
+  addressComment, askTicket, askedNote, helpersOf, pendingAsk, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
 } from './shape.js';
 import { mentionedAgents } from '../shared/mentions.js';
 
@@ -45,6 +45,8 @@ const ARTIFACT_ASK = 'Please write this up as a document on this ticket (an issu
 // too-big file fails before it crosses the wire twice.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_FILES = 20;
+/** Cards whose waiting question is read for the board, and how old that read may be. */
+const MAX_CARD_ASKS = 30, CARD_ASK_MAX_AGE_MS = 15_000;
 const MAX_ADDRESSEES = 10;
 const log = getLogger('server');
 const warmLog = getLogger('warmer');
@@ -84,7 +86,7 @@ const PROFILE_TYPES: Record<string, string> = {
 
 export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.profileDir)) {
   // How this instance's tickets are read: set before anything is shaped.
-  configureShape({ messages: profile.messages, briefsTitle: profile.briefsTitle, ignoreTitles: profile.ignoreTitles, kinds: profile.kinds });
+  configureShape({ messages: profile.messages, briefsTitle: profile.briefsTitle, ignoreTitles: profile.ignoreTitles, kinds: profile.kinds, hideText: profile.hideText });
   configureHousekeeping(profile.ignoreDocumentKeys, profile.ignoreDocumentPrefixes);
   const pc = createTransport(cfg);
   const links = { publicUrl: cfg.publicUrl, companySlug: cfg.companySlug };
@@ -140,8 +142,15 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     const urlKeys = new Map(rows.map((r) => [String(r.id), typeof r.urlKey === 'string' ? r.urlKey : null]));
     const chief = nodes.find((n) => profile.isChief({ id: n.id, name: n.name, urlKey: urlKeys.get(n.id) ?? null }))
       ?? nodes.find((n) => n.role === 'ceo') ?? nodes.find((n) => !n.reportsTo) ?? nodes[0] ?? null;
+    // A card that waits on an answer says what is being asked, in the agent's own words.
+    const cards = cardsOf(tasks);
+    await Promise.all(cards.slice(0, MAX_CARD_ASKS).filter((c) => c.flow !== 'reply').map(async (c) => {
+      const asks = await cache.get(`detail:${c.id}:interactions`, () => pc.listInteractions(c.id), CARD_ASK_MAX_AGE_MS).catch(() => []);
+      const ask = pendingAsk(asks);
+      if (ask) c.sub = ask;
+    }));
     return {
-      agents: nodes, cards: cardsOf(tasks), conversations: conversationsOf(tasks), pins,
+      agents: nodes, cards, conversations: conversationsOf(tasks), pins,
       fetchedAt: now.toISOString(), publicUrl: cfg.publicUrl, companySlug: cfg.companySlug, companyName: cfg.companyName,
       kinds: profile.kinds.map(({ key, label, flow, icon, tone }) => ({ key, label, flow, icon, tone })),
       chiefId: chief?.id ?? null, owner: who,

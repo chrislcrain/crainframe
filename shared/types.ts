@@ -33,6 +33,8 @@ export interface Task {
   projectId: string | null;
   parentId: string | null;
   description: string;
+  /** The description as a person reads it: without the lines that are there for agents and code (`humanText`). */
+  summary: string;
   sections: Sections;
   /** Deadline as "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (no zone; render local),
    *  parsed from the Deadline line. null when none or unparseable. */
