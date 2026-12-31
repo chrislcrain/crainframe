@@ -453,6 +453,8 @@ export interface Board {
   companyName: string | null;
   /** The card kinds of this instance, in filter order. */
   kinds: KindDef[];
+  /** Calendars the person may choose between on an event proposal; empty = no choice offered by this instance. */
+  calendars: string[];
   /** The agent the say-anything bubble talks to. */
   chiefId: string | null;
   /** First name of the person using the app, when known. */

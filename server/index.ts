@@ -159,6 +159,7 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
         ...profile.kinds.map(({ key, label, flow, icon, tone, states }) => ({ key, label, flow, icon, tone, states })),
         ...extraActions(tasks).map((key) => ({ key, label: key.replace(/[-_.]+/g, ' ').replace(/^./, (ch) => ch.toUpperCase()), flow: 'task' as const, icon: 'needs' as const, tone: '#9aa4b8', states: null })),
       ],
+      calendars: profile.calendars,
       chiefId: chief?.id ?? null, owner: who,
       rigs: profile.rigs ? { css: '/profile/rigs/rigs.css', defs: profile.rigs } : null,
       canSend: Boolean(relay) && !cfg.relayReadOnly && !cfg.readOnly, readOnly: cfg.readOnly,

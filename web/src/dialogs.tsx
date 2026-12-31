@@ -312,7 +312,7 @@ const addressesOn = (t: TaskDetail): Guest[] => emailsIn([
 
 /** A pending card an agent put on the ticket: questions to answer, or a
  *  proposal to accept or decline. */
-function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string; tell?: Tell | null; /** Addresses written on the ticket, offered as guests. */ known?: Guest[] }) {
+function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known, calendars }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string; tell?: Tell | null; /** Addresses written on the ticket, offered as guests. */ known?: Guest[]; /** The instance's calendars, offered when the sheet names one without listing the choices. */ calendars?: string[] }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const [why, setWhy] = useState('');
@@ -337,6 +337,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known }: { tas
   const pl = it.payload as { bodyMarkdown?: unknown; detailsMarkdown?: unknown; prompt?: unknown } | null;
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
   const details = detailRows(str(pl?.detailsMarkdown));
+  if (calendars?.length && details.rows.some((r) => /^calendar$/i.test(r.label)) && !details.rows.some((r) => /^calendars$/i.test(r.label))) details.rows.push({ label: 'Calendars', value: calendars.join(', ') });
   /** An event proposal can be changed before saying yes: the yes then goes
    *  as a comment that lists the changes, which the agent reads as an
    *  acceptance of the changed event. */
@@ -590,7 +591,7 @@ function Details({ rows, edit, onEdit, known = [] }: { rows: DetailRow[]; /** Th
  *  agent put on it at the moment it did. A card still waiting is drawn in
  *  place, ready to answer; one already settled is a line saying how it
  *  ended. The stream opens at its newest end. */
-function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, reload, reply }: { /** A reply drafted for the card's thread: shown where it was written, with the way to it. */ reply?: { text: string; at: string | null; who: string; open: () => void } | null; t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean; sending?: boolean; reload: () => unknown }) {
+function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, reload, reply, calendars }: { calendars?: string[]; /** A reply drafted for the card's thread: shown where it was written, with the way to it. */ reply?: { text: string; at: string | null; who: string; open: () => void } | null; t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean; sending?: boolean; reload: () => unknown }) {
   const box = useRef<HTMLDivElement>(null);
   const items = useMemo(() => [
     ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null, h: null as Helper | null })),
@@ -615,7 +616,7 @@ function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, r
           {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
         </Bubble>
       ) : it!.status === 'pending' ? (
-        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} known={known} />
+        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} known={known} calendars={calendars} />
       ) : (
         <Bubble key={it!.id} who={`${it!.createdBy.name || agentName} · ${it!.title ?? 'a card'}`} side="sys" text={it!.resolution ?? it!.status} markdown when={ago(it!.resolvedAt ?? it!.createdAt)} />
       )))}
@@ -719,7 +720,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             </>
           ) : (t.summary || t.description).trim() && <div class="block"><Markdown text={friendlySummary(t.summary || t.description)} /></div>}
           </details>
-              {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} known={addressesOn(t)} />)}
+              {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} known={addressesOn(t)} calendars={board.calendars} />)}
               {pending.length === 0 && <p class="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>Nothing is waiting for an answer here.{t.comments.length ? ` The conversation is under ${agentName}.` : ''}</p>}
               {m && pending.length > 0 && m.sendable && reply.trim() && <p class="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>The reply under Reply · {who} goes out with "Accept and send the reply".</p>}
             </>

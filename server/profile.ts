@@ -73,6 +73,8 @@ interface ProfileFile {
   ignoreDocumentPrefixes?: string[];
   agents?: Record<string, AgentRuleFile>;
   kinds?: KindRuleFile[];
+  /** Names of the calendars the person may put an event on, their main one first; offered on an event proposal that names a calendar without listing the choices itself. */
+  calendars?: string[];
 }
 
 /** What a card rule is tested against. */
@@ -107,6 +109,7 @@ export interface Profile {
   ignoreDocumentKeys: string[];
   ignoreDocumentPrefixes: string[];
   kinds: KindRule[];
+  calendars: string[];
   rigs: Record<string, RigDef> | null;
   /** The look of an agent, from its Paperclip record. */
   lookOf: (agent: { id: string; name: string; urlKey: string | null; avatarUrl: string | null }) => AgentAppearance;
@@ -223,6 +226,7 @@ export function buildProfile(file: ProfileFile, dir: string | null): Profile {
     ignoreDocumentKeys: file.ignoreDocumentKeys ?? [],
     ignoreDocumentPrefixes: file.ignoreDocumentPrefixes ?? [],
     kinds,
+    calendars: (file.calendars ?? []).map((c) => String(c).trim()).filter(Boolean),
     rigs,
     lookOf(a) {
       const keys = keysOf(a);
