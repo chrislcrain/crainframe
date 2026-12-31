@@ -285,6 +285,25 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
   );
 }
 
+/** The reader's unsent changes to proposals, by proposal, kept in this
+ *  browser so they are still there after leaving the tab, the card or the
+ *  page. Only the newest few are kept; one is dropped once it is sent or put back. */
+const EDITS = 'cf.edits';
+const keptEdits = (): Record<string, EventEdit> => { try { return JSON.parse(localStorage.getItem(EDITS) ?? '{}') as Record<string, EventEdit>; } catch { return {}; } };
+function useKeptEdit(id: string): [EventEdit | null, (next: EventEdit | null) => void] {
+  const [edit, set] = useState<EventEdit | null>(() => { const e = keptEdits()[id]; return e && Array.isArray(e.guests) ? e : null; });
+  const keep = (next: EventEdit | null) => {
+    set(next);
+    const all = keptEdits();
+    delete all[id];
+    if (next) all[id] = next;
+    const keys = Object.keys(all);
+    for (const k of keys.slice(0, Math.max(0, keys.length - 30))) delete all[k];
+    try { localStorage.setItem(EDITS, JSON.stringify(all)); } catch { /* private mode */ }
+  };
+  return [edit, keep];
+}
+
 /** Every address written on a ticket: in what was said and in what was proposed. */
 const addressesOn = (t: TaskDetail): Guest[] => emailsIn([
   t.description, ...t.comments.map((c) => c.body),
@@ -322,7 +341,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known }: { tas
    *  as a comment that lists the changes, which the agent reads as an
    *  acceptance of the changed event. */
   const sheet = questions.length ? null : eventSheet(details.rows);
-  const [edit, setEdit] = useState<EventEdit | null>(null);
+  const [edit, setEdit] = useKeptEdit(it.id);
   const [changed, setChanged] = useState(false);
   const changes = sheet && edit ? eventChanges(sheet, edit) : null;
   const yes = async () => {
