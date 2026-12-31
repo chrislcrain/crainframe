@@ -348,3 +348,4 @@ html.locked,html.locked body{overflow:hidden}
 .scrim{padding:max(14px,var(--st)) max(14px,var(--sr)) max(14px,var(--sb)) max(14px,var(--sl))}
 .fd,.fd.wide{max-height:calc(100dvh - max(14px,var(--st)) - max(14px,var(--sb)))}
 @media (max-width:640px){.fd.pinned{height:calc(100dvh - max(14px,var(--st)) - max(14px,var(--sb)));max-height:none}}
+.answered{display:flex;align-items:center;justify-content:center;gap:7px;margin:2px 0;font-size:12px;color:#929aaa}.answered b{font-weight:600;color:#d5d9e2}

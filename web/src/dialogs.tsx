@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type {
-  AgentNode, Answer, Artifact, Attachment, Board, Card, Comment, Conversation, DocumentBody, Interaction, MessageDetail, TaskDetail,
+  AgentNode, Answer, Artifact, Attachment, Board, Card, Comment, Conversation, DocumentBody, Helper, Interaction, MessageDetail, TaskDetail,
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
@@ -74,14 +74,21 @@ function Waiting({ t, agentName, sending, started, reload }: { t: TaskDetail | n
   return (
     <div class="waitbox" role="status" ref={row}>
       <p class={`wait ${stage}`}>{stage === 'quiet' ? <span class="wait-off" /> : <span class="dots" aria-hidden="true"><i /><i /><i /></span>}{line}</p>
-      {helpers.length > 0 && (
+      {helpers.some((h) => h.status !== 'done') && (
         <ul class="helpers">
-          {helpers.map((h) => <li key={h.id} class={h.status === 'done' ? 'done' : h.working ? 'on' : ''}><Chip agent={h.agent} size={20} /><b>{h.agent.name}</b><span>{helperLine(h)} · {h.identifier}</span></li>)}
+          {helpers.filter((h) => h.status !== 'done').map((h) => <li key={h.id} class={h.status === 'done' ? 'done' : h.working ? 'on' : ''}><Chip agent={h.agent} size={20} /><b>{h.agent.name}</b><span>{helperLine(h)} · {h.identifier}</span></li>)}
         </ul>
       )}
     </div>
   );
 }
+
+/** The agents brought in that have answered, each to be drawn in the chat
+ *  at the moment it did. */
+const answered = (t: TaskDetail) => (t.helpers ?? []).filter((h) => h.status === 'done' && h.completedAt);
+const Answered = ({ h }: { h: Helper }) => (
+  <p class="answered"><Chip agent={h.agent} size={18} /><b>{h.agent.name}</b> answered · {h.identifier} · {ago(h.completedAt!)}</p>
+);
 
 const authorSide = (c: Comment) => (c.author.kind === 'user' ? 'me' : c.author.kind === 'system' ? 'sys' : 'them');
 
@@ -444,14 +451,15 @@ function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's v
 function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, reload }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean; sending?: boolean; reload: () => unknown }) {
   const box = useRef<HTMLDivElement>(null);
   const items = useMemo(() => [
-    ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null })),
-    ...t.interactions.filter((it) => !apart || it.status !== 'pending').map((it) => ({ at: it.createdAt, c: null as Comment | null, it })),
+    ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null, h: null as Helper | null })),
+    ...t.interactions.filter((it) => !apart || it.status !== 'pending').map((it) => ({ at: it.createdAt, c: null as Comment | null, it, h: null as Helper | null })),
+    ...answered(t).map((h) => ({ at: h.completedAt!, c: null as Comment | null, it: null as Interaction | null, h })),
   ].sort((a, b) => a.at.localeCompare(b.at)), [t, apart]);
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
   if (!items.length) return <Waiting t={t} agentName={agentName} sending={sending} reload={reload} />;
   return (
     <div class="thread tall" ref={box} style={{ marginTop: 12 }}>
-      {items.map(({ c, it }) => (c ? (
+      {items.map(({ c, it, h }) => (h ? <Answered key={h.id} h={h} /> : c ? (
         <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)}>
           {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
         </Bubble>
@@ -741,7 +749,9 @@ function Chat({ agent, board, convo, onBack, onOpen, onChanged, onCard }: {
         {t && (
           <div class="thread" style={{ maxHeight: 'min(340px, 40vh)' }}>
             {(t.summary || t.description).trim() && <Bubble who={`${t.identifier} · how it started`} side="sys" text={friendlySummary(t.summary || t.description)} markdown />}
-            {t.comments.map((c) => <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)} />)}
+            {[...t.comments.map((c) => ({ at: c.createdAt, c, h: null as Helper | null })), ...answered(t).map((h) => ({ at: h.completedAt!, c: null as Comment | null, h }))].sort((a, b) => a.at.localeCompare(b.at)).map(({ c, h }) => (h
+              ? <Answered key={h.id} h={h} />
+              : <Bubble key={c!.id} who={c!.author.kind === 'user' ? 'You' : c!.author.name} side={authorSide(c!)} text={c!.body} markdown when={ago(c!.createdAt)} />))}
             <Waiting t={t} agentName={agent.name} sending={busy} started={started === t.id} reload={reload} />
           </div>
         )}

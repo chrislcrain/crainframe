@@ -109,7 +109,7 @@ describe('agents brought in on a ticket', () => {
   const names = { a1: 'Scout', a2: 'Quill', a3: 'Pike' };
   const raw = (id: string, over: Record<string, unknown> = {}) => ({ id, identifier: `ACME-${id}`, title: `Ticket ${id}`, status: 'todo', assigneeAgentId: 'a2', parentId: 'p', createdAt: '2030-01-01T12:00:00Z', updatedAt: '2030-01-01T12:10:00Z', ...over });
   const parent = raw('p', { parentId: null, assigneeAgentId: 'a1' });
-  it('finds the tickets filed under it for other agents, and keeps a finished one for a while', () => {
+  it('finds the tickets filed under it for other agents, and keeps a finished one within the time asked for', () => {
     const all = [
       parent,
       raw('1'),
@@ -120,7 +120,8 @@ describe('agents brought in on a ticket', () => {
       raw('6', { status: 'done', completedAt: '2030-01-01T09:00:00Z' }),
       raw('7', { status: 'cancelled' }),
     ];
-    const got = helpersOf(parent, all, names, NOW);
+    expect(helpersOf(parent, all, names, NOW).map((h) => h.identifier)).toContain('ACME-6');
+    const got = helpersOf(parent, all, names, NOW, 20 * 60_000);
     expect(got.map((h) => [h.identifier, h.agent.name, h.status, h.working])).toEqual([
       ['ACME-1', 'Quill', 'todo', false], ['ACME-5', 'Quill', 'done', false], ['ACME-2', 'Pike', 'todo', true],
     ]);

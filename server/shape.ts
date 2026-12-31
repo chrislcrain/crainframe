@@ -575,8 +575,9 @@ export function askTicket(from: { identifier: string; title: string }, text: str
   };
 }
 /** The agents brought in on a ticket: tickets filed under it for an agent
- *  other than its own, still open or closed within `keepMs`. */
-export const HELPER_KEEP_MS = 20 * 60_000;
+ *  other than its own, open or finished. One that answered stays: the chat
+ *  shows it at the moment it did. `keepMs` bounds how far back that goes. */
+export const HELPER_KEEP_MS = Infinity;
 export function helpersOf(issue: RawRecord, all: RawRecord[], names: AgentNames, now: Date, keepMs = HELPER_KEEP_MS): Helper[] {
   const id = str(issue.id), owner = str(issue.assigneeAgentId);
   if (!id) return [];
