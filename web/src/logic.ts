@@ -320,6 +320,40 @@ export function eventSheet(rows: DetailRow[]): EventSheet | null {
   };
 }
 
+/** An event sheet as the reader may change it before saying yes. Dates are
+ *  `YYYY-MM-DD` and times `HH:MM`, as the sheet writes them; `endDate` is
+ *  empty when the event ends the day it starts. */
+export interface EventEdit { title: string; date: string; endDate: string; start: string; end: string; location: string; notes: string }
+
+const clock24 = (t: string | null | undefined) => (t ? t.padStart(5, '0') : '');
+export function eventEditOf(e: EventSheet): EventEdit {
+  const date = e.start?.date ?? '', endDate = e.end?.date && e.end.date !== date ? e.end.date : '';
+  return { title: e.title ?? '', date, endDate, start: clock24(e.start?.time), end: clock24(e.end?.time), location: e.location?.text ?? '', notes: e.notes ?? '' };
+}
+
+/** What the reader changed on an event sheet, written as the sheet's own
+ *  rows so the agent that proposed it reads them as it reads its own; null
+ *  when nothing differs. Notes that run over several lines follow the rows. */
+export function eventChanges(e: EventSheet, edit: EventEdit): string | null {
+  const was = eventEditOf(e), rows: string[] = [];
+  const when = (date: string, time: string) => [date, time].filter(Boolean).join(' ');
+  const title = edit.title.trim(), location = edit.location.trim(), notes = edit.notes.trim();
+  if (title !== was.title.trim() && title) rows.push(`- **Title:** ${title}`);
+  const endDay = edit.endDate || edit.date, wasEndDay = was.endDate || was.date;
+  if ((edit.date !== was.date || edit.start !== was.start) && edit.date) rows.push(`- **Start:** ${when(edit.date, edit.start)}`);
+  if ((endDay !== wasEndDay || edit.end !== was.end) && (edit.end || edit.endDate || e.end)) rows.push(`- **End:** ${when(endDay, edit.end)}`);
+  if (location !== was.location.trim()) rows.push(`- **Location:** ${location || 'none'}`);
+  let after = '';
+  if (notes !== was.notes.trim()) {
+    if (notes.includes('\n')) after = `\n\n**Notes** (in place of the ones proposed):\n\n${notes}`;
+    else rows.push(`- **Notes:** ${notes || 'none'}`);
+  }
+  return rows.length || after ? `${rows.join('\n')}${after}`.trim() : null;
+}
+/** The comment that says yes to a proposal with the reader's changes. */
+export const acceptWithChanges = (changes: string) =>
+  `Accepted with these changes. Use these values in place of the ones you proposed, keep everything else as proposed, and go ahead:\n\n${changes}`;
+
 /** Where a message to an agent stands, from the ticket alone: on its way to
  *  whoever it was for (`routing`), the agent has other agents at work on it
  *  (`consulting`), being worked on (`working`), or sent a while ago with

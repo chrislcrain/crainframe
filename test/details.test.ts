@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clockLabel, consultLine, dayLabel, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
+import { acceptWithChanges, clockLabel, consultLine, dayLabel, eventChanges, eventEditOf, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
 import { configureShape, helpersOf, humanText, pendingAsk, shapeRules } from '../server/shape';
 
 const MD = [
@@ -160,5 +160,24 @@ describe('a ticket description as a person reads it', () => {
       { status: 'pending', createdAt: '2030-01-01T11:00:00Z', payload: { prompt: 'Add **dinner** on Saturday at 7?' } },
     ])).toBe('Add dinner on Saturday at 7?');
     expect(pendingAsk([{ status: 'accepted', payload: { prompt: 'Done?' } }])).toBeNull();
+  });
+});
+
+describe('changing an event before accepting it', () => {
+  const sheet = eventSheet(detailRows(['- **Title:** Dinner with Robin', '- **Start:** Saturday 2030-03-09 19:30 [confirm] (Robin said 7:30ish)', '- **End:** Saturday 2030-03-09 21:30 (my estimate)', '- **Time zone:** Europe/Lisbon', '- **Location:** The Harbour Room, 1 Quay St', '- **Notes:** Booked under Robin.'].join('\n')).rows)!;
+  it('reads the sheet into what can be edited, and says nothing when nothing changed', () => {
+    const edit = eventEditOf(sheet);
+    expect(edit).toEqual({ title: 'Dinner with Robin', date: '2030-03-09', endDate: '', start: '19:30', end: '21:30', location: 'The Harbour Room, 1 Quay St', notes: 'Booked under Robin.' });
+    expect(eventChanges(sheet, edit)).toBeNull();
+  });
+  it('writes only what changed, as rows of the sheet', () => {
+    const edit = { ...eventEditOf(sheet), date: '2030-03-10', start: '20:00', end: '22:00' };
+    expect(eventChanges(sheet, edit)).toBe('- **Start:** 2030-03-10 20:00\n- **End:** 2030-03-10 22:00');
+    expect(eventChanges(sheet, { ...eventEditOf(sheet), location: 'Pier 4' })).toBe('- **Location:** Pier 4');
+  });
+  it('carries notes of several lines after the rows', () => {
+    const got = eventChanges(sheet, { ...eventEditOf(sheet), title: 'Dinner', notes: 'Menu: https://example.com/menu\nBring the tickets.' })!;
+    expect(got).toBe('- **Title:** Dinner\n\n**Notes** (in place of the ones proposed):\n\nMenu: https://example.com/menu\nBring the tickets.');
+    expect(acceptWithChanges(got)).toMatch(/^Accepted with these changes\./);
   });
 });

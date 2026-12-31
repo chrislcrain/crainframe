@@ -316,3 +316,9 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 /* A pop-up is open: the page behind holds its place, and a scroll that reaches the end of something inside the pop-up stops there. */
 html.locked,html.locked body{overflow:hidden}
 .scrim,.scrim *{overscroll-behavior:contain}
+
+/* An event proposal being changed before it is accepted. */
+.event-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.event.editing .event-c{gap:6px}
+.event.editing .fld{font-size:15px}
+.event.editing input[type=date],.event.editing input[type=time]{min-height:42px;color-scheme:dark}

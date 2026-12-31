@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
+import { acceptWithChanges, ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventChanges, type EventEdit, eventEditOf, eventSheet, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
 import { Area, Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -272,7 +272,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
     await tell!.send(say);
     tell!.clear();
     setConfirm(false);
-    try { await api.accept(taskId, it.id); } catch (e) { throw new Error(`The message went out, but accepting failed: ${(e as Error).message}. Accept again; it will not send twice.`); }
+    try { await yes(); } catch (e) { throw new Error(`The message went out, but accepting failed: ${(e as Error).message}. Accept again; it will not send twice.`); }
   }).then((ok) => { if (ok) onDone(); else setConfirm(false); });
   const questions = it.questions ?? [];
   const toggle = (qid: string, oid: string, multi: boolean) =>
@@ -282,12 +282,26 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
   const pl = it.payload as { bodyMarkdown?: unknown; detailsMarkdown?: unknown; prompt?: unknown } | null;
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null);
   const details = detailRows(str(pl?.detailsMarkdown));
+  /** An event proposal can be changed before saying yes: the yes then goes
+   *  as a comment that lists the changes, which the agent reads as an
+   *  acceptance of the changed event. */
+  const sheet = questions.length ? null : eventSheet(details.rows);
+  const [edit, setEdit] = useState<EventEdit | null>(null);
+  const [changed, setChanged] = useState(false);
+  const changes = sheet && edit ? eventChanges(sheet, edit) : null;
+  const yes = async () => {
+    if (!changes) return api.accept(taskId, it.id);
+    await api.postComment(taskId, acceptWithChanges(changes));
+    setEdit(null);
+    setChanged(true);
+  };
   const text = [it.summary, str(pl?.prompt), str(pl?.bodyMarkdown), details.rest || null].filter(Boolean).join('\n\n');
   return (
     <div class="draft" style={{ marginTop: 10 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>{it.title ?? (questions.length ? 'A question for you' : 'Waiting for your go-ahead')}</b><span style={{ color: '#929aaa' }}>{it.createdBy.name} · {ago(it.createdAt)}</span></div>
       {text && <Markdown text={text} class="bub-body-plain" />}
-      <Details rows={details.rows} />
+      <Details rows={details.rows} edit={edit} onEdit={sheet ? setEdit : undefined} />
+      {changed && <p class="ok" role="status" style={{ marginTop: 10 }}>Your changes went to {it.createdBy.name}. It adds the event as you edited it, or comes back if something does not fit.</p>}
       {questions.map((q) => (
         <fieldset key={q.id} style={{ border: 0, padding: 0, margin: '10px 0 0' }}>
           <legend style={{ fontSize: 14, fontWeight: 550, padding: 0, marginBottom: 4 }}>{q.prompt}</legend>
@@ -318,8 +332,8 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
           ) : (
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 12 }}>
               <button class="sec" disabled={busy} onClick={() => act(() => api.reject(taskId, it.id, why.trim() || undefined)).then((ok) => ok && onDone())}>Decline</button>
-              {say && <button class="sec" disabled={busy} onClick={() => act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone())}>{acceptLabel} only</button>}
-              <button class="btn" disabled={busy} onClick={() => (say ? setConfirm(true) : void act(() => api.accept(taskId, it.id)).then((ok) => ok && onDone()))}>{say ? 'Accept and send the reply' : acceptLabel}</button>
+              {say && <button class="sec" disabled={busy} onClick={() => act(yes).then((ok) => ok && onDone())}>{changes ? 'Accept with my changes' : acceptLabel} only</button>}
+              <button class="btn" disabled={busy} onClick={() => (say ? setConfirm(true) : void act(yes).then((ok) => ok && onDone()))}>{say ? (changes ? 'Accept with my changes and send the reply' : 'Accept and send the reply') : changes ? 'Accept with my changes' : acceptLabel}</button>
             </div>
           )}
         </>
@@ -341,15 +355,36 @@ const Rows = ({ rows }: { rows: DetailRow[] }) => (
 /** What a proposal spells out. Rows that name a start read as an event:
  *  the day, the hours, the place (with a map link) and the notes; anything
  *  else is a plain list of labels and values. */
-function Details({ rows }: { rows: DetailRow[] }) {
+function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's version of the event, while it is being changed. */ edit?: EventEdit | null; onEdit?: (next: EventEdit | null) => void }) {
   if (!rows.length) return null;
   const e = eventSheet(rows);
   if (!e || !e.start) return <Rows rows={rows} />;
   const { start, end, location } = e;
   const sameDay = !end?.date || end.date === start.date;
+  const set = (patch: Partial<EventEdit>) => onEdit?.({ ...(edit ?? eventEditOf(e)), ...patch });
+  if (edit) {
+    const text = (k: 'title' | 'location', label: string, ph: string) => <input class="fld" aria-label={label} value={edit[k]} placeholder={ph} onInput={(ev) => set({ [k]: ev.currentTarget.value })} />;
+    return (
+      <div class="event editing">
+        <div class="event-h"><span class="ct">Change what you like, then accept</span><button class="chip" style={{ borderStyle: 'solid' }} onClick={() => onEdit?.(null)}>Put it back</button></div>
+        {text('title', 'Title', 'Title')}
+        <div class="event-g">
+          <label class="event-c"><span class="ct"><Icon name="cal" />Date</span><input class="fld" type="date" value={edit.date} onInput={(ev) => set({ date: ev.currentTarget.value })} />
+            {edit.endDate && <><span>to</span><input class="fld" type="date" aria-label="End date" value={edit.endDate} min={edit.date} onInput={(ev) => set({ endDate: ev.currentTarget.value })} /></>}
+          </label>
+          <label class="event-c"><span class="ct">Start</span><input class="fld" type="time" value={edit.start} onInput={(ev) => set({ start: ev.currentTarget.value })} /></label>
+          <label class="event-c"><span class="ct">End</span><input class="fld" type="time" value={edit.end} onInput={(ev) => set({ end: ev.currentTarget.value })} /></label>
+        </div>
+        {e.zone && <p class="event-z">Times in {e.zone.replace(/_/g, ' ')}</p>}
+        <label class="event-c wide"><span class="ct">Location</span>{text('location', 'Location', 'A place, an address or a link')}</label>
+        <div class="event-c wide"><span class="ct">Notes</span><Area class="fld" rows={3} aria-label="Notes" value={edit.notes} onInput={(v) => set({ notes: v })} placeholder="Links, dial-in details, anything you want on the event" /></div>
+        {e.more.length > 0 && <Rows rows={e.more} />}
+      </div>
+    );
+  }
   return (
     <div class="event">
-      {e.title && <p class="event-t">{e.title}</p>}
+      {(e.title || onEdit) && <div class="event-h">{e.title ? <p class="event-t">{e.title}</p> : <span />}{onEdit && <button class="chip" style={{ borderStyle: 'solid' }} onClick={() => onEdit(eventEditOf(e))}>Edit details</button>}</div>}
       <div class="event-g">
         <div class="event-c">
           <span class="ct"><Icon name="cal" />Date</span>
