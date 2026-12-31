@@ -352,6 +352,14 @@ const Rows = ({ rows }: { rows: DetailRow[] }) => (
   <dl class="drows">{rows.map((r) => <div key={r.label}><dt>{r.label}</dt><dd><Markdown text={r.value} class="bub-body-plain" /></dd></div>)}</dl>
 );
 
+/** A one-line field whose text runs past its edge: a finger dragged along
+ *  it slides the text, which touch browsers do not do on their own. */
+const drag = new WeakMap<HTMLInputElement, { x: number; left: number }>();
+const swipe = {
+  onTouchStart: (ev: TouchEvent) => { const el = ev.currentTarget as HTMLInputElement; drag.set(el, { x: ev.touches[0].clientX, left: el.scrollLeft }); },
+  onTouchMove: (ev: TouchEvent) => { const el = ev.currentTarget as HTMLInputElement, d = drag.get(el); if (d) el.scrollLeft = d.left - (ev.touches[0].clientX - d.x); },
+};
+
 /** What a proposal spells out. Rows that name a start read as an event:
  *  the day, the hours, the place (with a map link) and the notes; anything
  *  else is a plain list of labels and values. */
@@ -365,7 +373,7 @@ function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's v
   if (onEdit) {
     // A proposal still open is its own form: the fields are the sheet.
     const v = edit ?? eventEditOf(e);
-    const text = (k: 'title' | 'location', label: string, ph: string) => <input class="fld" aria-label={label} value={v[k]} placeholder={ph} onInput={(ev) => set({ [k]: ev.currentTarget.value })} />;
+    const text = (k: 'title' | 'location', label: string, ph: string) => <input class="fld swipe" aria-label={label} value={v[k]} placeholder={ph} onInput={(ev) => set({ [k]: ev.currentTarget.value })} {...swipe} />;
     return (
       <div class="event editing">
         <div class="event-h">{text('title', 'Title', 'Title')}{eventChanges(e, v) && <button class="chip" style={{ borderStyle: 'solid', flex: 'none' }} onClick={() => onEdit(null)}>Put it back</button>}</div>
