@@ -336,6 +336,9 @@ export interface EventSheet {
   location: DetailValue | null; notes: string | null;
   /** Who is invited, from a `Guests` row. */
   guests: Guest[];
+  /** The calendar proposed, and the ones the reader may pick instead (the
+   *  proposed one among them); empty when the sheet offers no choice. */
+  calendar: string | null; calendars: string[];
   /** Every other row, in the order written. */
   more: DetailRow[];
 }
@@ -348,11 +351,17 @@ export function eventSheet(rows: DetailRow[]): EventSheet | null {
   const title = take(/^(title|event|what)$/i), end = take(/^(end|ends|until)$/i), zone = take(/^time ?zone$/i);
   const location = take(/^(location|where|place|venue|address)$/i), notes = take(/^(notes?|description)$/i);
   const guests = take(/^(guests?|attendees?|invitees?)$/i);
-  const used = new Set([start, title, end, zone, location, notes, guests]);
+  // A choice of calendars is a `Calendars` row; without one the calendar stays an ordinary row.
+  const options = take(/^calendars$/i), calendar = options ? take(/^calendar$/i) : null;
+  const named = calendar ? detailValue(calendar.value).text : null;
+  const calendars = options ? detailValue(options.value).text.split(/\s*[,;|]\s*/).map((c) => c.trim()).filter(Boolean) : [];
+  if (named && !calendars.some((c) => c.toLowerCase() === named.toLowerCase())) calendars.unshift(named);
+  const used = new Set([start, title, end, zone, location, notes, guests, options, calendar]);
   return {
     title: title?.value ?? null, start: detailValue(start.value), end: end ? detailValue(end.value) : null, zone: zone?.value ?? null,
     location: location ? detailValue(location.value) : null, notes: notes?.value ?? null,
-    guests: guests ? guestsOf(detailValue(guests.value).text) : [], more: rows.filter((r) => !used.has(r)),
+    guests: guests ? guestsOf(detailValue(guests.value).text) : [],
+    calendar: named, calendars, more: rows.filter((r) => !used.has(r)),
   };
 }
 
@@ -370,12 +379,12 @@ export function linksIn(text: string): { url: string; host: string }[] {
 /** An event sheet as the reader may change it before saying yes. Dates are
  *  `YYYY-MM-DD` and times `HH:MM`, as the sheet writes them; `endDate` is
  *  empty when the event ends the day it starts. */
-export interface EventEdit { title: string; date: string; endDate: string; start: string; end: string; location: string; notes: string; guests: Guest[] }
+export interface EventEdit { title: string; date: string; endDate: string; start: string; end: string; location: string; notes: string; guests: Guest[]; calendar: string }
 
 const clock24 = (t: string | null | undefined) => (t ? t.padStart(5, '0') : '');
 export function eventEditOf(e: EventSheet): EventEdit {
   const date = e.start?.date ?? '', endDate = e.end?.date && e.end.date !== date ? e.end.date : '';
-  return { title: e.title ?? '', date, endDate, start: clock24(e.start?.time), end: clock24(e.end?.time), location: e.location?.text ?? '', notes: e.notes ?? '', guests: e.guests };
+  return { title: e.title ?? '', date, endDate, start: clock24(e.start?.time), end: clock24(e.end?.time), location: e.location?.text ?? '', notes: e.notes ?? '', guests: e.guests, calendar: e.calendar ?? '' };
 }
 
 /** What the reader changed on an event sheet, written as the sheet's own
@@ -393,6 +402,7 @@ export function eventChanges(e: EventSheet, edit: EventEdit): string | null {
   if (location !== was.location.trim()) rows.push(`- **Location:** ${location || 'none'}`);
   const addresses = (gs: Guest[]) => gs.map((g) => g.email.toLowerCase()).sort().join(' ');
   if (addresses(edit.guests) !== addresses(was.guests)) rows.push(`- **Guests:** ${edit.guests.map(guestText).join(', ') || 'none'}`);
+  if (edit.calendar && edit.calendar !== was.calendar) rows.push(`- **Calendar:** ${edit.calendar}`);
   let after = '';
   if (notes !== was.notes.trim()) {
     if (notes.includes('\n')) after = `\n\n**Notes** (in place of the ones proposed):\n\n${notes}`;

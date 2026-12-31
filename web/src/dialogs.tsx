@@ -291,7 +291,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
 const EDITS = 'cf.edits';
 const keptEdits = (): Record<string, EventEdit> => { try { return JSON.parse(localStorage.getItem(EDITS) ?? '{}') as Record<string, EventEdit>; } catch { return {}; } };
 function useKeptEdit(id: string): [EventEdit | null, (next: EventEdit | null) => void] {
-  const [edit, set] = useState<EventEdit | null>(() => { const e = keptEdits()[id]; return e && Array.isArray(e.guests) ? e : null; });
+  const [edit, set] = useState<EventEdit | null>(() => { const e = keptEdits()[id]; return e && Array.isArray(e.guests) && typeof e.calendar === 'string' ? e : null; });
   const keep = (next: EventEdit | null) => {
     set(next);
     const all = keptEdits();
@@ -537,6 +537,12 @@ function Details({ rows, edit, onEdit, known = [] }: { rows: DetailRow[]; /** Th
         <div class="event-c wide"><span class="ct">Guests</span><GuestField value={v.guests} onChange={(guests) => set({ guests })} known={known} />
           <span>{v.guests.length ? `Accepting emails an invitation from you to ${v.guests.length === 1 ? 'this guest' : `these ${v.guests.length} guests`}.` : 'Nobody is invited. The event goes on your calendar only.'}</span>
         </div>
+        {e.calendars.length > 1 && (
+          <label class="event-c wide"><span class="ct">Calendar</span>
+            <select class="fld" value={v.calendar} onChange={(ev) => set({ calendar: ev.currentTarget.value })}>{e.calendars.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          </label>
+        )}
+        {e.calendars.length === 1 && <Rows rows={[{ label: 'Calendar', value: e.calendars[0] }]} />}
         {e.more.length > 0 && <Rows rows={e.more} />}
       </div>
     );
@@ -574,6 +580,7 @@ function Details({ rows, edit, onEdit, known = [] }: { rows: DetailRow[]; /** Th
       </div>
       {e.notes && <div class="event-c wide"><span class="ct">Notes</span><Markdown text={e.notes} class="bub-body-plain" /></div>}
       {e.guests.length > 0 && <div class="event-c wide"><span class="ct">Guests</span><div class="guests still">{e.guests.map((g) => <span class="guest" key={g.email} title={g.name || g.email}><span>{g.email}</span></span>)}</div></div>}
+      {e.calendar && <Rows rows={[{ label: 'Calendar', value: e.calendar }]} />}
       {e.more.length > 0 && <Rows rows={e.more} />}
     </div>
   );

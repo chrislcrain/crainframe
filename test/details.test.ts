@@ -168,7 +168,7 @@ describe('changing an event before accepting it', () => {
   const sheet = eventSheet(detailRows(['- **Title:** Dinner with Robin', '- **Start:** Saturday 2030-03-09 19:30 [confirm] (Robin said 7:30ish)', '- **End:** Saturday 2030-03-09 21:30 (my estimate)', '- **Time zone:** Europe/Lisbon', '- **Location:** The Harbour Room, 1 Quay St', '- **Notes:** Booked under Robin.'].join('\n')).rows)!;
   it('reads the sheet into what can be edited, and says nothing when nothing changed', () => {
     const edit = eventEditOf(sheet);
-    expect(edit).toEqual({ title: 'Dinner with Robin', date: '2030-03-09', endDate: '', start: '19:30', end: '21:30', location: 'The Harbour Room, 1 Quay St', notes: 'Booked under Robin.', guests: [] });
+    expect(edit).toEqual({ title: 'Dinner with Robin', date: '2030-03-09', endDate: '', start: '19:30', end: '21:30', location: 'The Harbour Room, 1 Quay St', notes: 'Booked under Robin.', guests: [], calendar: '' });
     expect(eventChanges(sheet, edit)).toBeNull();
   });
   it('writes only what changed, as rows of the sheet', () => {
@@ -203,6 +203,24 @@ describe('the guests of an event', () => {
     expect(eventChanges(e, { ...edit, guests: [...edit.guests, { name: '', email: 'sam@example.org' }] })).toBe('- **Guests:** Robin Lee <robin@example.com>, sam@example.org');
     expect(eventChanges(e, { ...edit, guests: [] })).toBe('- **Guests:** none');
     expect(eventChanges(e, { ...edit, guests: [{ name: '', email: 'ROBIN@example.com' }] })).toBeNull();
+  });
+});
+
+describe('the calendar an event goes on', () => {
+  it('offers a choice only when the sheet lists the calendars', () => {
+    const plain = eventSheet(detailRows('- **Start:** 2030-03-09 19:30\n- **Calendar:** Main').rows)!;
+    expect(plain.calendars).toEqual([]);
+    expect(plain.more.map((r) => r.label)).toEqual(['Calendar']);
+    const e = eventSheet(detailRows('- **Start:** 2030-03-09 19:30\n- **Calendar:** Main\n- **Calendars:** Main, Household, Work trips').rows)!;
+    expect(e.calendar).toBe('Main');
+    expect(e.calendars).toEqual(['Main', 'Household', 'Work trips']);
+    expect(e.more).toEqual([]);
+    const edit = eventEditOf(e);
+    expect(eventChanges(e, edit)).toBeNull();
+    expect(eventChanges(e, { ...edit, calendar: 'Household' })).toBe('- **Calendar:** Household');
+  });
+  it('keeps the proposed calendar among the choices', () => {
+    expect(eventSheet(detailRows('- **Start:** 2030-03-09\n- **Calendar:** Household\n- **Calendars:** Main').rows)!.calendars).toEqual(['Household', 'Main']);
   });
 });
 
