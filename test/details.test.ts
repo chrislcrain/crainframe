@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptWithChanges, clockLabel, consultLine, dayLabel, eventChanges, eventEditOf, linksIn, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
+import { emailsIn, guestOf, guestsOf, acceptWithChanges, clockLabel, consultLine, dayLabel, eventChanges, eventEditOf, linksIn, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
 import { configureShape, helpersOf, humanText, pendingAsk, shapeRules } from '../server/shape';
 
 const MD = [
@@ -168,7 +168,7 @@ describe('changing an event before accepting it', () => {
   const sheet = eventSheet(detailRows(['- **Title:** Dinner with Robin', '- **Start:** Saturday 2030-03-09 19:30 [confirm] (Robin said 7:30ish)', '- **End:** Saturday 2030-03-09 21:30 (my estimate)', '- **Time zone:** Europe/Lisbon', '- **Location:** The Harbour Room, 1 Quay St', '- **Notes:** Booked under Robin.'].join('\n')).rows)!;
   it('reads the sheet into what can be edited, and says nothing when nothing changed', () => {
     const edit = eventEditOf(sheet);
-    expect(edit).toEqual({ title: 'Dinner with Robin', date: '2030-03-09', endDate: '', start: '19:30', end: '21:30', location: 'The Harbour Room, 1 Quay St', notes: 'Booked under Robin.' });
+    expect(edit).toEqual({ title: 'Dinner with Robin', date: '2030-03-09', endDate: '', start: '19:30', end: '21:30', location: 'The Harbour Room, 1 Quay St', notes: 'Booked under Robin.', guests: [] });
     expect(eventChanges(sheet, edit)).toBeNull();
   });
   it('writes only what changed, as rows of the sheet', () => {
@@ -180,6 +180,29 @@ describe('changing an event before accepting it', () => {
     const got = eventChanges(sheet, { ...eventEditOf(sheet), title: 'Dinner', notes: 'Menu: https://example.com/menu\nBring the tickets.' })!;
     expect(got).toBe('- **Title:** Dinner\n\n**Notes** (in place of the ones proposed):\n\nMenu: https://example.com/menu\nBring the tickets.');
     expect(acceptWithChanges(got)).toMatch(/^Accepted with these changes\./);
+  });
+});
+
+describe('the guests of an event', () => {
+  it('reads a Guests row into people, without the aside after it', () => {
+    const e = eventSheet(detailRows('- **Start:** 2030-03-09 19:30\n- **Guests:** Robin Lee <robin@example.com>, sam@example.org (each gets an email invitation from you)\n- **Overlaps:** none').rows)!;
+    expect(e.guests).toEqual([{ name: 'Robin Lee', email: 'robin@example.com' }, { name: '', email: 'sam@example.org' }]);
+    expect(e.more.map((r) => r.label)).toEqual(['Overlaps']);
+  });
+  it('takes an address or a named address, and nothing else', () => {
+    expect(guestOf(' sam@example.org ')).toEqual({ name: '', email: 'sam@example.org' });
+    expect(guestOf('"Sam" <sam@example.org>')).toEqual({ name: 'Sam', email: 'sam@example.org' });
+    expect(guestOf('sam')).toBeNull();
+    expect(guestOf('sam@example')).toBeNull();
+    expect(guestsOf('a@example.com; A@example.com, nobody, b@example.com')).toEqual([{ name: '', email: 'a@example.com' }, { name: '', email: 'b@example.com' }]);
+    expect(emailsIn(['Write to robin@example.com.', null, 'or robin@example.com, sam@example.org'])).toEqual([{ name: '', email: 'robin@example.com' }, { name: '', email: 'sam@example.org' }]);
+  });
+  it('writes a changed guest list whole, and none when it is emptied', () => {
+    const e = eventSheet(detailRows('- **Start:** 2030-03-09 19:30\n- **Guests:** Robin Lee <robin@example.com>').rows)!;
+    const edit = eventEditOf(e);
+    expect(eventChanges(e, { ...edit, guests: [...edit.guests, { name: '', email: 'sam@example.org' }] })).toBe('- **Guests:** Robin Lee <robin@example.com>, sam@example.org');
+    expect(eventChanges(e, { ...edit, guests: [] })).toBe('- **Guests:** none');
+    expect(eventChanges(e, { ...edit, guests: [{ name: '', email: 'ROBIN@example.com' }] })).toBeNull();
   });
 });
 

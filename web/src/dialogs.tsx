@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { acceptWithChanges, ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventChanges, type EventEdit, eventEditOf, eventSheet, linksIn, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
+import { acceptWithChanges, ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, emailsIn, eventChanges, type EventEdit, eventEditOf, eventSheet, type Guest, guestOf, guestsOf, guestText, linksIn, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
 import { Area, Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -285,9 +285,15 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
   );
 }
 
+/** Every address written on a ticket: in what was said and in what was proposed. */
+const addressesOn = (t: TaskDetail): Guest[] => emailsIn([
+  t.description, ...t.comments.map((c) => c.body),
+  ...t.interactions.map((i) => { const d = (i.payload as { detailsMarkdown?: unknown } | null)?.detailsMarkdown; return typeof d === 'string' ? d : null; }),
+]);
+
 /** A pending card an agent put on the ticket: questions to answer, or a
  *  proposal to accept or decline. */
-function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string; tell?: Tell | null }) {
+function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string; tell?: Tell | null; /** Addresses written on the ticket, offered as guests. */ known?: Guest[] }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
   const [why, setWhy] = useState('');
@@ -330,7 +336,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell }: { taskId: st
     <div class="draft" style={{ marginTop: 10 }}>
       <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>{it.title ?? (questions.length ? 'A question for you' : 'Waiting for your go-ahead')}</b><span style={{ color: '#929aaa' }}>{it.createdBy.name} · {ago(it.createdAt)}</span></div>
       {text && <Markdown text={text} class="bub-body-plain" />}
-      <Details rows={details.rows} edit={edit} onEdit={sheet ? setEdit : undefined} />
+      <Details rows={details.rows} edit={edit} onEdit={sheet ? setEdit : undefined} known={known} />
       {changed && <p class="ok" role="status" style={{ marginTop: 10 }}>Your changes went to {it.createdBy.name}. It adds the event as you edited it, or comes back if something does not fit.</p>}
       {questions.map((q) => (
         <fieldset key={q.id} style={{ border: 0, padding: 0, margin: '10px 0 0' }}>
@@ -397,10 +403,91 @@ const swipe = {
   onTouchMove: (ev: TouchEvent) => { const el = ev.currentTarget as HTMLInputElement, d = drag.get(el); if (d) el.scrollLeft = d.left - (ev.touches[0].clientX - d.x); },
 };
 
+/** Addresses the reader has invited before, kept in this browser only. */
+const RECENT = 'cf.guests';
+const recent = (): Guest[] => { try { return guestsOf((JSON.parse(localStorage.getItem(RECENT) ?? '[]') as string[]).join(',')); } catch { return []; } };
+const remember = (gs: Guest[]) => {
+  const all = [...gs, ...recent().filter((r) => !gs.some((g) => g.email.toLowerCase() === r.email.toLowerCase()))].slice(0, 200);
+  try { localStorage.setItem(RECENT, JSON.stringify(all.map(guestText))); } catch { /* private mode */ }
+};
+
+/** Who is invited, as a row of addresses: Enter, Tab, a comma or a space
+ *  after a whole address settles it and leaves the caret for the next one.
+ *  Typing offers the addresses already seen on the ticket or invited before. */
+function GuestField({ value, onChange, known }: { value: Guest[]; onChange: (next: Guest[]) => void; known: Guest[] }) {
+  const [text, setText] = useState('');
+  /** The offer the arrow keys are on; -1 until they are used. */
+  const [at, setAt] = useState(-1);
+  const [bad, setBad] = useState(false);
+  const [focus, setFocus] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const has = (email: string, among = value) => among.some((g) => g.email.toLowerCase() === email.toLowerCase());
+  const pool = useMemo(() => { const out: Guest[] = []; for (const g of [...known, ...recent()]) if (!has(g.email, out)) out.push(g); return out; }, [known, value.length]);
+  const q = text.trim().toLowerCase();
+  const offers = q ? pool.filter((g) => !has(g.email) && `${g.name} ${g.email}`.toLowerCase().includes(q)).slice(0, 5) : [];
+  const add = (gs: Guest[]) => {
+    const fresh = gs.filter((g, i) => !has(g.email) && !has(g.email, gs.slice(0, i)));
+    if (fresh.length) { onChange([...value, ...fresh]); remember(fresh); }
+    setText(''); setAt(-1); setBad(false);
+  };
+  /** Settle what is typed: the offer the arrows chose, else the address as
+   *  typed, else the first offer. False when it is not an address yet. */
+  const settle = (offer = true): boolean => {
+    if (!text.trim()) return false;
+    const typed = guestsOf(text);
+    const g = at >= 0 && offers[at] ? [offers[at]] : typed.length ? typed : offer && offers[0] ? [offers[0]] : [];
+    if (!g.length) { setBad(true); return false; }
+    add(g);
+    return true;
+  };
+  const key = (ev: KeyboardEvent) => {
+    if (ev.isComposing) return;
+    if (ev.key === 'Enter' || ev.key === ',' || ev.key === ';') { if (text.trim() || ev.key !== 'Enter') ev.preventDefault(); settle(); }
+    else if (ev.key === 'Tab' && !ev.shiftKey && text.trim()) { ev.preventDefault(); settle(); }
+    else if (ev.key === ' ' && guestOf(text)) { ev.preventDefault(); settle(false); }
+    else if (ev.key === 'Backspace' && !text && value.length) onChange(value.slice(0, -1));
+    else if (ev.key === 'ArrowDown' && offers.length) { ev.preventDefault(); setAt((i) => (i + 1) % offers.length); }
+    else if (ev.key === 'ArrowUp' && offers.length) { ev.preventDefault(); setAt((i) => (i <= 0 ? offers.length - 1 : i - 1)); }
+    else if (ev.key === 'Escape' && text) { ev.stopPropagation(); setText(''); setAt(-1); setBad(false); }
+  };
+  const paste = (ev: ClipboardEvent) => {
+    const got = guestsOf(ev.clipboardData?.getData('text'));
+    if (got.length > 1 || (got.length === 1 && !text.trim())) { ev.preventDefault(); add(got); }
+  };
+  return (
+    <div class={`guests${focus ? ' on' : ''}${bad ? ' bad' : ''}`} onClick={() => input.current?.focus()}>
+      {value.map((g) => (
+        <span class="guest" key={g.email} title={g.email}>
+          <span>{g.name || g.email}</span>
+          <button type="button" aria-label={`Remove ${g.name || g.email}`} onClick={(ev) => { ev.stopPropagation(); onChange(value.filter((x) => x !== g)); }}>×</button>
+        </span>
+      ))}
+      <input
+        ref={input} type="email" inputMode="email" autocapitalize="off" autocorrect="off" spellcheck={false} autocomplete="off" enterkeyhint="done"
+        aria-label="Add a guest by email" aria-invalid={bad} role="combobox" aria-expanded={offers.length > 0} aria-autocomplete="list"
+        placeholder={value.length ? 'Add another' : 'Type an email, then Enter'} value={text}
+        onInput={(ev) => { setText(ev.currentTarget.value); setAt(-1); setBad(false); }} onKeyDown={key} onPaste={paste}
+        onFocus={() => setFocus(true)} onBlur={() => { setFocus(false); if (text.trim()) settle(false); }}
+      />
+      {focus && offers.length > 0 && (
+        <ul class="guest-offers" role="listbox">
+          {offers.map((g, i) => (
+            // Before the field loses the caret: a press on an offer must not blur it.
+            <li key={g.email} role="option" aria-selected={i === at} class={i === at ? 'on' : ''} onMouseDown={(ev) => { ev.preventDefault(); add([g]); }} onTouchStart={(ev) => { ev.preventDefault(); add([g]); }}>
+              {g.name && <b>{g.name}</b>}<span>{g.email}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {bad && <small class="guest-bad" role="alert">That is not an email address yet.</small>}
+    </div>
+  );
+}
+
 /** What a proposal spells out. Rows that name a start read as an event:
  *  the day, the hours, the place (with a map link) and the notes; anything
  *  else is a plain list of labels and values. */
-function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's version of the event, while it is being changed. */ edit?: EventEdit | null; onEdit?: (next: EventEdit | null) => void }) {
+function Details({ rows, edit, onEdit, known = [] }: { rows: DetailRow[]; /** The reader's version of the event, while it is being changed. */ edit?: EventEdit | null; onEdit?: (next: EventEdit | null) => void; /** Addresses to offer as guests. */ known?: Guest[] }) {
   if (!rows.length) return null;
   const e = eventSheet(rows);
   if (!e || !e.start) return <Rows rows={rows} />;
@@ -426,6 +513,9 @@ function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's v
           {linksIn(v.location).length > 0 ? <Links text={v.location} /> : v.location.trim() && <a class="chip" style={{ borderStyle: 'solid', alignSelf: 'flex-start', marginTop: 4 }} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.location.trim())}`} target="_blank" rel="noreferrer">Open in Maps</a>}
         </div>
         <div class="event-c wide"><span class="ct">Notes</span><Area class="fld" rows={3} aria-label="Notes" value={v.notes} onInput={(n) => set({ notes: n })} placeholder="Links, dial-in details, anything you want on the event" /><Links text={v.notes} /></div>
+        <div class="event-c wide"><span class="ct">Guests</span><GuestField value={v.guests} onChange={(guests) => set({ guests })} known={known} />
+          <span>{v.guests.length ? `Accepting emails an invitation from you to ${v.guests.length === 1 ? 'this guest' : `these ${v.guests.length} guests`}.` : 'Nobody is invited. The event goes on your calendar only.'}</span>
+        </div>
         {e.more.length > 0 && <Rows rows={e.more} />}
       </div>
     );
@@ -462,6 +552,7 @@ function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's v
         ) : <span>None given</span>}
       </div>
       {e.notes && <div class="event-c wide"><span class="ct">Notes</span><Markdown text={e.notes} class="bub-body-plain" /></div>}
+      {e.guests.length > 0 && <div class="event-c wide"><span class="ct">Guests</span><div class="guests still">{e.guests.map((g) => <span class="guest" key={g.email} title={g.email}><span>{g.name || g.email}</span></span>)}</div></div>}
       {e.more.length > 0 && <Rows rows={e.more} />}
     </div>
   );
@@ -481,6 +572,7 @@ function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, r
     ...(reply ? [{ at: reply.at ?? '9', c: null as Comment | null, it: null as Interaction | null, h: null as Helper | null }] : []),
   ].sort((a, b) => a.at.localeCompare(b.at)), [t, apart, reply?.text, reply?.at]);
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
+  const known = useMemo(() => addressesOn(t), [t]);
   if (!items.length) return <Waiting t={t} agentName={agentName} sending={sending} reload={reload} />;
   return (
     <div class="thread tall" ref={box} style={{ marginTop: 12 }}>
@@ -495,7 +587,7 @@ function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, r
           {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
         </Bubble>
       ) : it!.status === 'pending' ? (
-        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} />
+        <InteractionCard key={it!.id} taskId={taskId} it={it!} acceptLabel={acceptLabel} onDone={onDone} known={known} />
       ) : (
         <Bubble key={it!.id} who={`${it!.createdBy.name || agentName} · ${it!.title ?? 'a card'}`} side="sys" text={it!.resolution ?? it!.status} markdown when={ago(it!.resolvedAt ?? it!.createdAt)} />
       )))}
@@ -599,7 +691,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             </>
           ) : (t.summary || t.description).trim() && <div class="block"><Markdown text={friendlySummary(t.summary || t.description)} /></div>}
           </details>
-              {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} />)}
+              {pending.map((it) => <InteractionCard key={it.id} taskId={card.id} it={it} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} tell={tell} known={addressesOn(t)} />)}
               {pending.length === 0 && <p class="muted" style={{ margin: '12px 0 0', fontSize: 13 }}>Nothing is waiting for an answer here.{t.comments.length ? ` The conversation is under ${agentName}.` : ''}</p>}
               {m && pending.length > 0 && m.sendable && reply.trim() && <p class="muted" style={{ margin: '8px 0 0', fontSize: 12.5 }}>The reply under Reply · {who} goes out with "Accept and send the reply".</p>}
             </>

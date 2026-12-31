@@ -298,10 +298,44 @@ export function clockLabel(time: string, locale?: string): string {
   return new Date(2000, 0, 1, h, m).toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' });
 }
 
+/** Someone invited to an event: an address, and a name when one was given. */
+export interface Guest { name: string; email: string }
+const EMAIL = /[^\s@<>(),;:"']+@[^\s@<>(),;:"']+\.[^\s@<>(),;:"'.]+/;
+/** "Robin Lee <robin@example.com>" or a bare address; null for anything else. */
+export function guestOf(text: string): Guest | null {
+  const t = text.trim();
+  const named = /^(.*?)\s*<\s*([^<>\s]+)\s*>$/.exec(t);
+  const email = (named ? named[2] : t).replace(/^mailto:/i, '');
+  if (!new RegExp(`^${EMAIL.source}$`).test(email)) return null;
+  return { name: named ? named[1].replace(/^["']|["']$/g, '').trim() : '', email };
+}
+export const guestText = (g: Guest) => (g.name ? `${g.name} <${g.email}>` : g.email);
+/** The guests written on one line, separated by commas or semicolons; each
+ *  address once, whatever its case. Anything that is not an address is left out. */
+export function guestsOf(value: string | null | undefined): Guest[] {
+  const out: Guest[] = [];
+  for (const part of (value ?? '').split(/[,;\n]+/)) {
+    const g = guestOf(part);
+    if (g && !out.some((x) => x.email.toLowerCase() === g.email.toLowerCase())) out.push(g);
+  }
+  return out;
+}
+/** Every address written anywhere in some texts, each once. */
+export function emailsIn(texts: (string | null | undefined)[]): Guest[] {
+  const out: Guest[] = [];
+  for (const m of texts.filter(Boolean).join('\n').matchAll(new RegExp(EMAIL.source, 'g'))) {
+    const email = m[0].replace(/^mailto:/i, '');
+    if (!out.some((x) => x.email.toLowerCase() === email.toLowerCase())) out.push({ name: '', email });
+  }
+  return out;
+}
+
 export interface EventSheet {
   title: string | null;
   start: DetailValue | null; end: DetailValue | null; zone: string | null;
   location: DetailValue | null; notes: string | null;
+  /** Who is invited, from a `Guests` row. */
+  guests: Guest[];
   /** Every other row, in the order written. */
   more: DetailRow[];
 }
@@ -313,10 +347,12 @@ export function eventSheet(rows: DetailRow[]): EventSheet | null {
   if (!start) return null;
   const title = take(/^(title|event|what)$/i), end = take(/^(end|ends|until)$/i), zone = take(/^time ?zone$/i);
   const location = take(/^(location|where|place|venue|address)$/i), notes = take(/^(notes?|description)$/i);
-  const used = new Set([start, title, end, zone, location, notes]);
+  const guests = take(/^(guests?|attendees?|invitees?)$/i);
+  const used = new Set([start, title, end, zone, location, notes, guests]);
   return {
     title: title?.value ?? null, start: detailValue(start.value), end: end ? detailValue(end.value) : null, zone: zone?.value ?? null,
-    location: location ? detailValue(location.value) : null, notes: notes?.value ?? null, more: rows.filter((r) => !used.has(r)),
+    location: location ? detailValue(location.value) : null, notes: notes?.value ?? null,
+    guests: guests ? guestsOf(detailValue(guests.value).text) : [], more: rows.filter((r) => !used.has(r)),
   };
 }
 
@@ -334,17 +370,18 @@ export function linksIn(text: string): { url: string; host: string }[] {
 /** An event sheet as the reader may change it before saying yes. Dates are
  *  `YYYY-MM-DD` and times `HH:MM`, as the sheet writes them; `endDate` is
  *  empty when the event ends the day it starts. */
-export interface EventEdit { title: string; date: string; endDate: string; start: string; end: string; location: string; notes: string }
+export interface EventEdit { title: string; date: string; endDate: string; start: string; end: string; location: string; notes: string; guests: Guest[] }
 
 const clock24 = (t: string | null | undefined) => (t ? t.padStart(5, '0') : '');
 export function eventEditOf(e: EventSheet): EventEdit {
   const date = e.start?.date ?? '', endDate = e.end?.date && e.end.date !== date ? e.end.date : '';
-  return { title: e.title ?? '', date, endDate, start: clock24(e.start?.time), end: clock24(e.end?.time), location: e.location?.text ?? '', notes: e.notes ?? '' };
+  return { title: e.title ?? '', date, endDate, start: clock24(e.start?.time), end: clock24(e.end?.time), location: e.location?.text ?? '', notes: e.notes ?? '', guests: e.guests };
 }
 
 /** What the reader changed on an event sheet, written as the sheet's own
  *  rows so the agent that proposed it reads them as it reads its own; null
- *  when nothing differs. Notes that run over several lines follow the rows. */
+ *  when nothing differs. Notes that run over several lines follow the rows.
+ *  A changed guest list is written whole: it is who is invited, not who to add. */
 export function eventChanges(e: EventSheet, edit: EventEdit): string | null {
   const was = eventEditOf(e), rows: string[] = [];
   const when = (date: string, time: string) => [date, time].filter(Boolean).join(' ');
@@ -354,6 +391,8 @@ export function eventChanges(e: EventSheet, edit: EventEdit): string | null {
   if ((edit.date !== was.date || edit.start !== was.start) && edit.date) rows.push(`- **Start:** ${when(edit.date, edit.start)}`);
   if ((endDay !== wasEndDay || edit.end !== was.end) && (edit.end || edit.endDate || e.end)) rows.push(`- **End:** ${when(endDay, edit.end)}`);
   if (location !== was.location.trim()) rows.push(`- **Location:** ${location || 'none'}`);
+  const addresses = (gs: Guest[]) => gs.map((g) => g.email.toLowerCase()).sort().join(' ');
+  if (addresses(edit.guests) !== addresses(was.guests)) rows.push(`- **Guests:** ${edit.guests.map(guestText).join(', ') || 'none'}`);
   let after = '';
   if (notes !== was.notes.trim()) {
     if (notes.includes('\n')) after = `\n\n**Notes** (in place of the ones proposed):\n\n${notes}`;
