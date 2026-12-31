@@ -413,7 +413,9 @@ const remember = (gs: Guest[]) => {
 
 /** Who is invited, as a row of addresses: Enter, Tab, a comma or a space
  *  after a whole address settles it and leaves the caret for the next one.
- *  Typing offers the addresses already seen on the ticket or invited before. */
+ *  Typing offers the addresses already seen on the ticket or invited before.
+ *  A settled guest always shows the address itself, never a name in its place:
+ *  it is what the invitation goes to, and a phone has no hover to check it. */
 function GuestField({ value, onChange, known }: { value: Guest[]; onChange: (next: Guest[]) => void; known: Guest[] }) {
   const [text, setText] = useState('');
   /** The offer the arrow keys are on; -1 until they are used. */
@@ -459,7 +461,7 @@ function GuestField({ value, onChange, known }: { value: Guest[]; onChange: (nex
       {value.map((g) => (
         <span class="guest" key={g.email} title={g.email}>
           <span>{g.name || g.email}</span>
-          <button type="button" aria-label={`Remove ${g.name || g.email}`} onClick={(ev) => { ev.stopPropagation(); onChange(value.filter((x) => x !== g)); }}>×</button>
+          <button type="button" aria-label={`Remove ${g.email}`} onClick={(ev) => { ev.stopPropagation(); onChange(value.filter((x) => x !== g)); }}>×</button>
         </span>
       ))}
       <input
@@ -552,7 +554,7 @@ function Details({ rows, edit, onEdit, known = [] }: { rows: DetailRow[]; /** Th
         ) : <span>None given</span>}
       </div>
       {e.notes && <div class="event-c wide"><span class="ct">Notes</span><Markdown text={e.notes} class="bub-body-plain" /></div>}
-      {e.guests.length > 0 && <div class="event-c wide"><span class="ct">Guests</span><div class="guests still">{e.guests.map((g) => <span class="guest" key={g.email} title={g.email}><span>{g.name || g.email}</span></span>)}</div></div>}
+      {e.guests.length > 0 && <div class="event-c wide"><span class="ct">Guests</span><div class="guests still">{e.guests.map((g) => <span class="guest" key={g.email} title={g.name || g.email}><span>{g.email}</span></span>)}</div></div>}
       {e.more.length > 0 && <Rows rows={e.more} />}
     </div>
   );
