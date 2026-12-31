@@ -362,6 +362,9 @@ export interface KindDef {
   flow: CardFlow;
   icon: 'reply' | 'needs' | 'cal' | 'doc';
   tone: string;
+  /** The label values that put a card in this kind and take it out again,
+   *  for a kind the reader may set by hand; null for one only seen on tickets. */
+  states: { open: string; closed: string } | null;
 }
 export type CardKind = string;
 

@@ -18,6 +18,7 @@ import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
   addressComment, askTicket, askedNote, helpersOf, pendingAsk, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
   extraActions,
+  ACTION_PREFIX,
 } from './shape.js';
 import { mentionedAgents } from '../shared/mentions.js';
 
@@ -155,8 +156,8 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
       fetchedAt: now.toISOString(), publicUrl: cfg.publicUrl, companySlug: cfg.companySlug, companyName: cfg.companyName,
       // The profile's kinds, then one for every action label seen that is none of them.
       kinds: [
-        ...profile.kinds.map(({ key, label, flow, icon, tone }) => ({ key, label, flow, icon, tone })),
-        ...extraActions(tasks).map((key) => ({ key, label: key.replace(/[-_.]+/g, ' ').replace(/^./, (ch) => ch.toUpperCase()), flow: 'task' as const, icon: 'needs' as const, tone: '#9aa4b8' })),
+        ...profile.kinds.map(({ key, label, flow, icon, tone, states }) => ({ key, label, flow, icon, tone, states })),
+        ...extraActions(tasks).map((key) => ({ key, label: key.replace(/[-_.]+/g, ' ').replace(/^./, (ch) => ch.toUpperCase()), flow: 'task' as const, icon: 'needs' as const, tone: '#9aa4b8', states: null })),
       ],
       chiefId: chief?.id ?? null, owner: who,
       rigs: profile.rigs ? { css: '/profile/rigs/rigs.css', defs: profile.rigs } : null,
@@ -590,6 +591,19 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   });
 
   // Ticked off: the person did the thing in the world. Done, with their note if any.
+  // Say by hand that a card is, or is no longer, one of the profile's kinds:
+  // the ticket's action label is set to that kind's open or closed word.
+  app.post('/api/tasks/:id/actions', async (c) => {
+    const id = c.req.param('id');
+    const { name, on } = (await c.req.json().catch(() => ({}))) as { name?: unknown; on?: unknown };
+    const kind = profile.kinds.find((k) => k.key === name);
+    if (!kind?.states || typeof on !== 'boolean') return c.json({ error: 'name must be one of this instance\'s kinds, and on a boolean' }, 400);
+    annotate(c, { action: 'set_action', ticket: id, kind: kind.key, on });
+    const out = await pc.updateIssue(id, { kvLabels: { [`${ACTION_PREFIX}${kind.key}`]: on ? kind.states.open : kind.states.closed } });
+    await afterWrite(id);
+    return c.json(out);
+  });
+
   app.post('/api/tasks/:id/done', async (c) => {
     const id = c.req.param('id');
     annotate(c, { action: 'done', ticket: id });

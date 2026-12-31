@@ -4,7 +4,7 @@ import * as api from './api';
 import { ago, cardWhen, clock, endsOf, friendlyDates, layoutChart, routePath, fileKind, searchArtifacts } from './logic';
 import { Chip, Icon, Robot } from './ui';
 
-const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b' };
+const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b', states: null };
 /** A card's kind, as this instance defines it. */
 export const kindOf = (board: Pick<Board, 'kinds'>, c: Card): KindDef => board.kinds.find((k) => k.key === c.kind) ?? FALLBACK_KIND;
 /** A card's kinds as they read: "Calendar", or "Calendar + Reply". */

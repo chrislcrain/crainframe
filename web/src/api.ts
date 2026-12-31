@@ -68,6 +68,7 @@ export const startChat = (agentId: string, body: string, files: File[] = [], kin
 };
 
 export const dismiss = (id: string, reason: string) => post<unknown>(`/api/tasks/${id}/dismiss`, { reason });
+export const setAction = (id: string, name: string, on: boolean) => post<unknown>(`/api/tasks/${id}/actions`, { name, on });
 export const markDone = (id: string, note: string) => post<unknown>(`/api/tasks/${id}/done`, { note });
 export const respond = (id: string, iid: string, answers: Answer[]) => post<unknown>(`/api/tasks/${id}/interactions/${iid}/respond`, { answers });
 export const accept = (id: string, iid: string) => post<unknown>(`/api/tasks/${id}/interactions/${iid}/accept`, {});

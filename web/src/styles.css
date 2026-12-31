@@ -352,3 +352,5 @@ html.locked,html.locked body{overflow:hidden}
 .foot>.acts:only-child{margin-left:auto}
 .draft.suggested{display:flex;flex-direction:column;gap:8px;margin:6px 0;animation:smoothin .3s ease-out}.draft.suggested .block{margin:0}
 @media (prefers-reduced-motion:reduce){.draft.suggested{animation:none}}
+.kindrow{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}.kindrow .chip{display:inline-flex;align-items:center;gap:5px;font-size:12px}.kindrow .chip svg{width:12px;height:12px}.kindrow .chip:disabled{cursor:default}
+@media (max-width:640px){.kindrow{margin:6px 0 0}}

@@ -43,6 +43,8 @@ interface KindRuleFile {
   tone?: string;
   /** One rule, or several: the kind matches when any one of them does. */
   match?: KindMatch | KindMatch[];
+  /** The state words its `action.<key>` label takes when set from the app. */
+  states?: { open?: string; closed?: string };
 }
 
 interface AgentRuleFile {
@@ -163,6 +165,7 @@ function compileMatch(m: KindMatch, kind: string): (s: KindSubject) => boolean {
     && (!key || (s.key !== null && key.test(s.key)));
 }
 
+const word = (v: unknown, fallback: string) => (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,30}$/.test(v) ? v : fallback);
 function compileKind(k: KindRuleFile, messages: boolean): KindRule {
   if (!k || typeof k.key !== 'string' || !/^[a-z][a-z0-9-]*$/.test(k.key)) throw new Error('profile: every kind needs a lowercase `key`');
   if (k.key === 'all' || k.key === 'stalled') throw new Error(`profile: kind key "${k.key}" is reserved`);
@@ -176,6 +179,7 @@ function compileKind(k: KindRuleFile, messages: boolean): KindRule {
     flow,
     icon: k.icon && ICONS.has(k.icon) ? k.icon : FLOW_DEFAULT[flow].icon,
     tone: k.tone && COLOR_RE.test(k.tone) ? k.tone : FLOW_DEFAULT[flow].tone,
+    states: { open: word(k.states?.open, 'open'), closed: word(k.states?.closed, 'dismissed') },
     test: (s) => tests.some((t) => t(s)),
   };
 }

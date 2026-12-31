@@ -167,8 +167,31 @@ export function CardDialog(p: CardProps) {
       <p class="meta">
         {p.card.agent?.name ?? 'Unassigned'} · {cardWhen(p.card)} · <a href={`${p.board.publicUrl}/${p.board.companySlug}/issues/${p.card.identifier}`} target="_blank" rel="noreferrer">Open in Paperclip</a>
       </p>
+      <KindPicker {...p} />
       {p.card.flow === 'reply' ? <ReplyBody {...p} /> : <TaskBody {...p} />}
     </Dialog>
+  );
+}
+
+/** What the card is, to change by hand: one chip per kind of this instance.
+ *  Pressing one sets the ticket's label, and the card follows the board. */
+function KindPicker({ card, board, onChanged }: CardProps) {
+  const { busy, error, act } = useAct();
+  const kinds = board.kinds.filter((k) => k.states);
+  if (board.readOnly || kinds.length < 2) return null;
+  const has = (key: string) => (card.kinds ?? [card.kind]).includes(key);
+  return (
+    <>
+      <div class="kindrow" role="group" aria-label="What this card is">
+        {kinds.map((k) => (
+          <button key={k.key} class="chip" aria-pressed={has(k.key)} disabled={busy || (has(k.key) && card.kinds.length < 2)} title={has(k.key) ? `No longer ${k.label}` : `Also ${k.label}`}
+            onClick={() => act(() => api.setAction(card.id, k.key, !has(k.key))).then((ok) => ok && onChanged())}>
+            <Icon name={k.icon} style={{ color: k.tone }} />{k.label}
+          </button>
+        ))}
+      </div>
+      <Err error={error} />
+    </>
   );
 }
 
@@ -501,6 +524,8 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
    *  and calls attention to itself, rather than being there from the start. */
   const hadChat = useRef(chat);
   const grew = chat && !hadChat.current;
+  // The reply part can be taken away while its tab is open.
+  useEffect(() => { if (!chat) setTab((x) => (x === 'reply' ? 'main' : x)); }, [chat]);
   /** The thread is the card's own, or that of a reply ticket the card took in. */
   const replyTicket = card.replyId ?? card.id;
   const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(replyTicket) : Promise.resolve(null)), `chat:${replyTicket}`, chat ? 8000 : 0);
@@ -551,7 +576,8 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
         <>
           <div class="tabs" role="tablist" aria-label="Parts of this card">
             <button class="tab" role="tab" aria-selected={tab === 'main'} onClick={() => setTab('main')}>{k.label}{pending.length ? ` · ${pending.length} waiting` : ''}</button>
-            {m && <button class={`tab${grew ? ' born' : ''}`} role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>}
+            {chat && m ? <button class={`tab${grew ? ' born' : ''}`} role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>
+              : !chat && card.kinds?.some((key) => board.kinds.find((x) => x.key === key)?.flow === 'reply') && <span class="tab born" aria-disabled="true" style={{ opacity: 0.55, cursor: 'default' }}>Reply · being drafted…</span>}
             <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{agentName}{t.comments.length ? ` · ${t.comments.length}` : ''}</button>
           </div>
           <Smooth k={tab} end={tab !== 'main'}>
