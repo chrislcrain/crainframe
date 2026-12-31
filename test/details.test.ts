@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clockLabel, dayLabel, detailRows, detailValue, eventSheet, replyState } from '../web/src/logic';
+import { clockLabel, consultLine, dayLabel, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
+import { helpersOf } from '../server/shape';
 
 const MD = [
   '- **Calendar:** Main',
@@ -80,7 +81,7 @@ describe('replyState', () => {
   const say = (kind: 'user' | 'agent', s: number, body = 'hello') => ({ id: `c${s}`, createdAt: at(s), author: { kind, id: 'x', name: kind === 'user' ? 'You' : 'Scout' }, body, attachments: [] });
   const t = (over: Record<string, unknown>) => ({ comments: [], interactions: [], working: false, status: 'todo', createdAt: at(0), ...over }) as unknown as Parameters<typeof replyState>[0];
   it('says a message just sent is on its way', () => {
-    expect(replyState(t({ comments: [say('agent', 1), say('user', 20)] }), now)).toEqual({ stage: 'routing', to: null });
+    expect(replyState(t({ comments: [say('agent', 1), say('user', 20)] }), now)).toEqual({ stage: 'routing', to: null, helpers: [] });
   });
   it('names whoever the message was addressed to', () => {
     expect(replyState(t({ comments: [say('user', 20, '@Quill, @Pike: look at this')] }), now)?.to).toBe('Quill, Pike');
@@ -100,5 +101,37 @@ describe('replyState', () => {
     expect(replyState(t({}), now)).toBeNull();
     expect(replyState(t({}), now, true)?.stage).toBe('routing');
     expect(replyState(t({ status: 'done' }), now, true)).toBeNull();
+  });
+});
+
+describe('agents brought in on a ticket', () => {
+  const NOW = new Date('2030-01-01T12:30:00Z');
+  const names = { a1: 'Scout', a2: 'Quill', a3: 'Pike' };
+  const raw = (id: string, over: Record<string, unknown> = {}) => ({ id, identifier: `ACME-${id}`, title: `Ticket ${id}`, status: 'todo', assigneeAgentId: 'a2', parentId: 'p', createdAt: '2030-01-01T12:00:00Z', updatedAt: '2030-01-01T12:10:00Z', ...over });
+  const parent = raw('p', { parentId: null, assigneeAgentId: 'a1' });
+  it('finds the tickets filed under it for other agents, and keeps a finished one for a while', () => {
+    const all = [
+      parent,
+      raw('1'),
+      raw('2', { assigneeAgentId: 'a3', executionRunId: 'r1', createdAt: '2030-01-01T12:05:00Z' }),
+      raw('3', { assigneeAgentId: 'a1' }),
+      raw('4', { parentId: 'elsewhere' }),
+      raw('5', { status: 'done', completedAt: '2030-01-01T12:20:00Z' }),
+      raw('6', { status: 'done', completedAt: '2030-01-01T09:00:00Z' }),
+      raw('7', { status: 'cancelled' }),
+    ];
+    const got = helpersOf(parent, all, names, NOW);
+    expect(got.map((h) => [h.identifier, h.agent.name, h.status, h.working])).toEqual([
+      ['ACME-1', 'Quill', 'todo', false], ['ACME-5', 'Quill', 'done', false], ['ACME-2', 'Pike', 'todo', true],
+    ]);
+    expect(got.map(helperLine)).toEqual(['asked, not started yet', 'answered', 'working on it now']);
+  });
+  it('says the agent is checking with them while any is still at it', () => {
+    const helpers = helpersOf(parent, [raw('1'), raw('2', { assigneeAgentId: 'a3' }), raw('5', { status: 'done', completedAt: '2030-01-01T12:20:00Z' })], names, NOW);
+    const t = { comments: [], interactions: [], working: false, status: 'in_progress', createdAt: '2030-01-01T11:00:00Z', helpers } as unknown as Parameters<typeof replyState>[0];
+    expect(replyState(t, NOW.getTime())?.stage).toBe('consulting');
+    expect(consultLine(helpers)).toBe('checking with Quill and Pike');
+    const over = { ...t, helpers: helpers.filter((h) => h.status === 'done') };
+    expect(replyState(over, NOW.getTime())).toBeNull();
   });
 });

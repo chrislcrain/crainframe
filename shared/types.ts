@@ -135,7 +135,22 @@ export interface DocumentBody {
 /** How agents link an issue document: `/<slug>/issues/<IDENT>#document-<key>`. */
 export const DOCUMENT_LINK_RE = /\/issues\/([A-Z][A-Z0-9]*-\d+)#document-([A-Za-z0-9_.-]+)$/;
 
+/** Another agent brought in on a ticket: it has a ticket of its own filed
+ *  under this one. `working` and `status` are that ticket's. */
+export interface Helper {
+  id: string;
+  identifier: string;
+  agent: Actor;
+  status: TaskStatus;
+  working: boolean;
+  createdAt: string;
+  completedAt: string | null;
+}
+
 export interface TaskDetail extends Task {
+  /** The agents the assignee has brought in, oldest first: those still at
+   *  it, and those that finished a short while ago. */
+  helpers: Helper[];
   comments: Comment[];
   interactions: Interaction[];
   documents: TaskDocument[];
@@ -359,6 +374,8 @@ export interface AgentAppearance {
   image: string | null;
   rig: string | null;
   order: number | null;
+  /** How bringing this agent in reads, when the profile says ("researching with"); "checking with" otherwise. */
+  verb?: string;
 }
 
 export interface AgentNode {

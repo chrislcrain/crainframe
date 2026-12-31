@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, fileKind, icsFor, replyState, sizeLabel } from './logic';
+import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, consultLine, fileKind, helperLine, icsFor, replyState, sizeLabel } from './logic';
 import { Area, Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -54,22 +54,33 @@ function useLoad<T>(load: () => Promise<T>, key: string, everyMs = 0) {
 function Waiting({ t, agentName, sending, started, reload }: { t: TaskDetail | null; agentName: string; sending?: boolean; started?: boolean; reload: () => unknown }) {
   const st = t ? replyState(t, Date.now(), started) : null;
   const stage = sending ? 'sending' : st?.stage ?? null;
-  const fast = stage === 'routing' || stage === 'working';
+  const fast = stage === 'routing' || stage === 'working' || stage === 'consulting';
   const [, tick] = useState(0);
   useEffect(() => {
     if (!fast) return;
     const i = setInterval(() => { if (!document.hidden) { void reload(); tick((n) => n + 1); } }, 2000);
     return () => clearInterval(i);
   }, [fast, t?.id]);
-  const row = useRef<HTMLParagraphElement>(null);
+  const row = useRef<HTMLDivElement>(null);
   useEffect(() => { row.current?.scrollIntoView({ block: 'nearest' }); }, [stage]);
   if (!stage) return null;
   const who = st?.to ?? agentName;
+  const helpers = stage === 'sending' ? [] : st?.helpers ?? [];
   const line = stage === 'sending' ? 'Sending…'
     : stage === 'routing' ? `Delivered. Routing to ${who}…`
+    : stage === 'consulting' ? `${agentName} is ${consultLine(helpers)}…`
     : stage === 'working' ? `${agentName} is working on a reply…`
     : `Delivered. ${who} has not picked it up yet.`;
-  return <p class={`wait ${stage}`} role="status" ref={row}>{stage === 'quiet' ? <span class="wait-off" /> : <span class="dots" aria-hidden="true"><i /><i /><i /></span>}{line}</p>;
+  return (
+    <div class="waitbox" role="status" ref={row}>
+      <p class={`wait ${stage}`}>{stage === 'quiet' ? <span class="wait-off" /> : <span class="dots" aria-hidden="true"><i /><i /><i /></span>}{line}</p>
+      {helpers.length > 0 && (
+        <ul class="helpers">
+          {helpers.map((h) => <li key={h.id} class={h.status === 'done' ? 'done' : h.working ? 'on' : ''}><Chip agent={h.agent} size={20} /><b>{h.agent.name}</b><span>{helperLine(h)} · {h.identifier}</span></li>)}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 const authorSide = (c: Comment) => (c.author.kind === 'user' ? 'me' : c.author.kind === 'system' ? 'sys' : 'them');

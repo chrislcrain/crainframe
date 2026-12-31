@@ -1,5 +1,5 @@
 import type {
-  AgentAppearance, AgentNode, Artifact, Card, Conversation, LiveEvent, LiveParty,
+  AgentAppearance, AgentNode, Artifact, Card, Conversation, Helper, LiveEvent, LiveParty,
   Actor, AgentInfo, AgentRun, Attachment, Brief, BriefSections, Comment, Transcript, TranscriptStep, Interaction, MessageChannel, MessageMeta, Priority, Question, ReplyDraft, Sections, Task, TaskDocument, TaskStatus,
 } from '../shared/types.js';
 import { isHousekeepingKey, type RawRecord } from './paperclip.js';
@@ -570,6 +570,27 @@ export function askTicket(from: { identifier: string; title: string }, text: str
     ].join('\n\n'),
   };
 }
+/** The agents brought in on a ticket: tickets filed under it for an agent
+ *  other than its own, still open or closed within `keepMs`. */
+export const HELPER_KEEP_MS = 20 * 60_000;
+export function helpersOf(issue: RawRecord, all: RawRecord[], names: AgentNames, now: Date, keepMs = HELPER_KEEP_MS): Helper[] {
+  const id = str(issue.id), owner = str(issue.assigneeAgentId);
+  if (!id) return [];
+  const out: Helper[] = [];
+  const seen = new Set<string>();
+  for (const r of all) {
+    if (str(r.parentId) !== id || seen.has(String(r.id))) continue;
+    seen.add(String(r.id));
+    const t = normalizeIssue(r, names, now);
+    if (t.assignee?.kind !== 'agent' || !t.assignee.id || t.assignee.id === owner || t.routine) continue;
+    const closed = t.status === 'done' || t.status === 'cancelled';
+    const ended = t.completedAt ?? t.updatedAt;
+    if (closed && (t.status === 'cancelled' || now.getTime() - Date.parse(ended) > keepMs)) continue;
+    out.push({ id: t.id, identifier: t.identifier, agent: t.assignee, status: t.status, working: t.working, createdAt: t.createdAt, completedAt: closed ? ended : null });
+  }
+  return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
 export const askedNote = (asked: { name: string; identifier: string }[]) =>
   `_${asked.map((a) => `${a.name} was asked in ${a.identifier}`).join('; ')}._`;
 

@@ -1,7 +1,7 @@
 // Pure, render-time derivations: which robot an agent is, where it stands on
 // the chart, the path a hand-off takes across it, and how times read.
 import { ADDRESS_RE, addressNames } from '../../shared/types';
-import type { AgentAppearance, AgentNode, Board, Card, Conversation, LiveEvent, RigDef, TaskDetail } from '../../shared/types';
+import type { AgentAppearance, AgentNode, Board, Card, Conversation, Helper, LiveEvent, RigDef, TaskDetail } from '../../shared/types';
 
 // How each agent is drawn, by id, from the last board read. Kept here so a
 // row or a chip that only holds an actor can still find its agent's colour.
@@ -321,23 +321,43 @@ export function eventSheet(rows: DetailRow[]): EventSheet | null {
 }
 
 /** Where a message to an agent stands, from the ticket alone: on its way to
- *  whoever it was for (`routing`), being worked on (`working`), or sent a
- *  while ago with nothing picked up (`quiet`). Null once the agent has
- *  answered, the ticket is closed, or the message is old news. `to` is who
- *  it went to when the message named someone other than the assignee. */
-export interface ReplyState { stage: 'routing' | 'working' | 'quiet'; to: string | null }
+ *  whoever it was for (`routing`), the agent has other agents at work on it
+ *  (`consulting`), being worked on (`working`), or sent a while ago with
+ *  nothing picked up (`quiet`). Null once the agent has answered, the ticket
+ *  is closed, or the message is old news. `to` is who it went to when the
+ *  message named someone other than the assignee; `helpers` are the agents
+ *  brought in, with the ones that already answered kept while it is going on. */
+export interface ReplyState { stage: 'routing' | 'consulting' | 'working' | 'quiet'; to: string | null; helpers: Helper[] }
 const ROUTING_MS = 90_000, QUIET_MS = 15 * 60_000;
-export function replyState(t: Pick<TaskDetail, 'comments' | 'interactions' | 'working' | 'status' | 'createdAt'>, now = Date.now(), startedByYou = false): ReplyState | null {
+const helperOpen = (h: Helper) => h.status !== 'done' && h.status !== 'cancelled';
+export function replyState(t: Pick<TaskDetail, 'comments' | 'interactions' | 'working' | 'status' | 'createdAt'> & { helpers?: Helper[] }, now = Date.now(), startedByYou = false): ReplyState | null {
   if (t.status === 'done' || t.status === 'cancelled') return null;
+  const helpers = t.helpers ?? [];
+  if (helpers.some(helperOpen)) return { stage: 'consulting', to: null, helpers };
   const last = t.comments.at(-1);
   const mine = last ? last.author.kind === 'user' : startedByYou;
   const names = last && mine ? ADDRESS_RE.exec(last.body)?.[1] : undefined;
   const to = names ? addressNames(names).join(', ') : null;
-  if (t.working) return { stage: 'working', to: null };
+  if (t.working) return { stage: 'working', to: null, helpers };
   if (!mine) return null;
   const since = last?.createdAt ?? t.createdAt;
   // A card put on the ticket since then is the agent's answer.
   if (t.interactions.some((i) => i.createdAt > since)) return null;
   const age = now - Date.parse(since);
-  return age < ROUTING_MS ? { stage: 'routing', to } : age < QUIET_MS ? { stage: 'quiet', to } : null;
+  return age < ROUTING_MS ? { stage: 'routing', to, helpers: [] } : age < QUIET_MS ? { stage: 'quiet', to, helpers: [] } : null;
 }
+
+const listOf = (names: string[]) => (names.length < 3 ? names.join(' and ') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`);
+/** "checking with Scout and Quill", each agent under the verb its profile gives it. Agents are named once. */
+export function consultLine(helpers: Helper[]): string {
+  const by = new Map<string, string[]>();
+  for (const h of helpers.filter(helperOpen)) {
+    const verb = lookOf(h.agent.id)?.verb ?? 'checking with', names = by.get(verb) ?? [];
+    if (!names.includes(h.agent.name)) names.push(h.agent.name);
+    by.set(verb, names);
+  }
+  return [...by].map(([verb, names]) => `${verb} ${listOf(names)}`).join(', ');
+}
+/** What one brought-in agent is doing, in a few words. */
+export const helperLine = (h: Helper): string =>
+  h.status === 'done' ? 'answered' : h.working ? 'working on it now' : h.status === 'blocked' ? 'stuck' : h.status === 'in_review' ? 'waiting on you' : h.status === 'in_progress' ? 'has it, between runs' : 'asked, not started yet';

@@ -53,6 +53,8 @@ interface AgentRuleFile {
   color?: string;
   /** Left-to-right position among siblings on the chart. */
   order?: number;
+  /** How bringing this agent in on a ticket reads, as "<verb> <name>": "researching with". */
+  verb?: string;
 }
 
 interface ProfileFile {
@@ -226,6 +228,7 @@ export function buildProfile(file: ProfileFile, dir: string | null): Profile {
         rig,
         image: rig ? null : image,
         order: typeof rule?.order === 'number' ? rule.order : null,
+        ...(typeof rule?.verb === 'string' && rule.verb.trim() ? { verb: rule.verb.trim().slice(0, 40) } : {}),
       };
     },
     isChief(a) {

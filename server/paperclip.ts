@@ -145,6 +145,8 @@ export interface NewIssue {
   description: string;
   /** Omitted for a ticket no agent should pick up. */
   assigneeAgentId?: string;
+  /** The ticket this one is filed under. */
+  parentId?: string;
   status: 'todo' | 'cancelled';
 }
 

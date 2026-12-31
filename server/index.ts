@@ -16,7 +16,7 @@ import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipErr
 import { createRelay, RelayError } from './relay.js';
 import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
-  addressComment, askTicket, askedNote, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
+  addressComment, askTicket, askedNote, helpersOf, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
 } from './shape.js';
 import { mentionedAgents } from '../shared/mentions.js';
 
@@ -161,16 +161,18 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   // a load between the poller and the warmer.
   async function loadDetail(id: string, now = new Date()): Promise<TaskDetail | null> {
     const agents = await names();
-    const [issue, comments, interactions, documents, files] = await Promise.all([
+    const [issue, comments, interactions, documents, files, open, closed] = await Promise.all([
       cache.get(`issue:${id}`, () => pc.getIssue(id), THREAD_MAX_AGE_MS),
       cache.get(`detail:${id}:comments`, () => pc.listComments(id), THREAD_MAX_AGE_MS),
       cache.get(`detail:${id}:interactions`, () => pc.listInteractions(id), THREAD_MAX_AGE_MS),
       cache.get(`detail:${id}:documents`, () => pc.listDocuments(id)),
       attachmentsOf(id),
+      openIssues(), closedIssues(),
     ]);
     if (!issue) return null;
     return {
       ...normalizeIssue(issue, agents, now),
+      helpers: helpersOf(issue, [...open, ...closed], agents, now),
       comments: sortChronological(comments.map((r) => normalizeComment(r, agents, files, links)).filter((x): x is NonNullable<typeof x> => x !== null)),
       interactions: sortChronological(interactions.map((r) => normalizeInteraction(r, agents))),
       documents: documents.map(normalizeDocument),
@@ -479,12 +481,12 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
 
   /** Open a ticket for each agent tagged on one it does not own (see
    *  `askTicket`). Assigning it is what wakes the agent. */
-  const askAll = async (c: Parameters<typeof annotate>[0], ask: string[], from: { identifier: string; title: string }, text: string) => {
+  const askAll = async (c: Parameters<typeof annotate>[0], ask: string[], from: { identifier: string; title: string; id?: string }, text: string) => {
     const asked: { agentId: string; name: string; id: string; identifier: string }[] = [];
     if (!ask.length) return asked;
     const agents = await names();
     for (const a of ask) {
-      const out = await pc.createIssue({ ...askTicket(from, text), assigneeAgentId: a, status: 'todo' });
+      const out = await pc.createIssue({ ...askTicket(from, text), assigneeAgentId: a, status: 'todo', ...(from.id ? { parentId: from.id } : {}) });
       asked.push({ agentId: a, name: agents[a] ?? 'agent', id: String(out.id ?? ''), identifier: typeof out.identifier === 'string' ? out.identifier : 'a new ticket' });
     }
     annotate(c, { asked: asked.length });
@@ -509,7 +511,7 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     let text = body.trim();
     let ask: string[] = [];
     let to: string[] = [];
-    let from = { identifier: id, title: '' };
+    let from: { identifier: string; title: string; id?: string } = { identifier: id, title: '' };
     if (toAgentIds !== undefined && toAgentIds !== null) {
       if (!Array.isArray(toAgentIds) || toAgentIds.length > MAX_ADDRESSEES || !toAgentIds.every((x) => typeof x === 'string' && UUID.test(x))) {
         return c.json({ error: 'bad toAgentIds' }, 400);
@@ -523,7 +525,7 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
       if (to.length || tagged.length) {
         const issue = await pc.getIssue(id);
         if (!issue) return c.json({ error: 'not found' }, 404);
-        from = { identifier: String(issue.identifier ?? id), title: String(issue.title ?? '') };
+        from = { identifier: String(issue.identifier ?? id), title: String(issue.title ?? ''), id: String(issue.id) };
         const unnamed = to.filter((a) => !tagged.includes(a));
         ask = [...new Set([...to, ...tagged])].filter((a) => a !== issue.assigneeAgentId).slice(0, MAX_ADDRESSEES);
         if (unnamed.some((a) => ask.includes(a))) text = addressComment(unnamed.map((a) => agents[a]), text);
@@ -629,7 +631,7 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     // one this is assigned to is woken by the assignment.
     const tagged = id && text.includes('@') ? mentioned(text, await names()).filter((a) => a !== agentId).slice(0, MAX_ADDRESSEES) : [];
     const identifier = typeof out.identifier === 'string' ? out.identifier : null;
-    const asked = await askAll(c, tagged, { identifier: identifier ?? id, title: chatTitle(text) }, text);
+    const asked = await askAll(c, tagged, { identifier: identifier ?? id, title: chatTitle(text), id }, text);
     if (asked.length) await pc.createComment(id, askedNote(asked), []);
     return c.json({ id, identifier, asked });
   });

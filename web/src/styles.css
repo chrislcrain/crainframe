@@ -296,3 +296,19 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .area[data-ph]:empty::before{content:attr(data-ph);color:#929aaa;pointer-events:none}
 .mbox .area{width:100%;box-sizing:border-box}
 .say .area{flex:1;min-width:0;border:0;background:none;outline:none;padding:11px 4px 11px 14px;font:inherit;font-size:15px;line-height:1.5;color:#e8eaf0;min-height:calc(var(--rows,2)*1.5em + 22px)}
+
+/* The agents an agent has brought in, under the line that says so. */
+.waitbox{display:flex;flex-direction:column;gap:6px}
+.helpers{list-style:none;margin:0 4px 0 14px;padding:0;display:flex;flex-direction:column;gap:5px;animation:smoothin .25s ease-out}
+.helpers li{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#929aaa}
+.helpers li b{font-weight:600;color:#d5d9e2}
+.helpers li.on span{color:#b9e6cf}
+.helpers li.done{opacity:.6}
+.wait.consulting{color:#cfe6ff}
+/* A card opens at the size it keeps: its head and foot sit where they will, and only the middle changes. */
+.fd.pinned{height:min(88vh,880px)}
+.fd.pinned>.smooth{flex:1 1 0;transition:none}
+.fd.pinned>.smooth.moving{overflow-y:auto}
+.fd.pinned>.foot,.fd.pinned>.strip{margin-top:auto}
+@media (max-width:640px){.fd.pinned{height:calc(100dvh - 28px)}}
+@media (prefers-reduced-motion:reduce){.helpers{animation:none}}
