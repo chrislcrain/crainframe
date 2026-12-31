@@ -327,7 +327,8 @@ export const sortChronological = <T extends { createdAt: string }>(xs: T[]): T[]
 // The message-ticket lines (a profile with `messages`): **Channel:** / **Attention:** /
 // **Thread:** / **Contact:** / **Link:**, bold or bare, anywhere in the
 // description. A ticket is a message ticket iff it has Channel and Thread.
-const META_RE = /^\s*(?:\*\*|__)?\s*(channel|attention|thread|contact|link)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
+// The lines may be written bare or as a markdown list (`- **Channel:** chat`): agents do both.
+const META_RE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(channel|attention|thread|contact|link)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
 const CHANNELS = new Set<MessageChannel>(['imessage', 'whatsapp', 'gmail']);
 const NONE_RE = /^(none|n\/a|—|-)?$/i;
 // Values may come wrapped in backticks or as a markdown link.
@@ -364,7 +365,7 @@ export const duplicateComment = (keep: string) => `Duplicate of ${keep}: same it
 // the Source prose of tickets
 // filed before the contract. Keys compare case-insensitively.
 
-const KEY_LINE_RE = /^\s*(?:\*\*|__)?\s*(key|attention)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
+const KEY_LINE_RE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(key|attention)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
 const ATTENTION_PROSE_RE = /attention (?:item|mark) `?([a-z]+\|[^\s`|,]+\|[a-z_]+)`?/i;
 
 export function dedupeKeyOf(description: string): string | null {
@@ -709,12 +710,25 @@ export function cardsOf(tasks: Task[]): Card[] {
     const card: Card = {
       id: t.id, identifier: t.identifier, kind: kind.key, flow: kind.flow, title: t.title, sub: previewOf(t), agent: t.assignee, status: t.status,
       stalled: t.status === 'blocked' && t.message === null, deadline: t.deadline, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt,
-      channel: t.message?.channel ?? null, contact: t.message?.contact ?? null, duplicates: [],
+      channel: t.message?.channel ?? null, contact: t.message?.contact ?? null, replyId: null, duplicates: [],
     };
     if (t.dedupeKey) byKey.set(t.dedupeKey, card);
     out.push(card);
   }
-  return out;
+  // A card changes with its ticket. A reply ticket filed under a card that
+  // has no thread of its own becomes that card's reply: the card gains the
+  // thread, and the reply ticket is not a second card. The newest one wins.
+  const cards = new Map(out.map((c) => [c.id, c]));
+  const gone = new Set<string>();
+  for (const t of newestFirst) {
+    const parent = t.message && t.parentId ? cards.get(t.parentId) : undefined;
+    if (!t.message || !parent || !cards.has(t.id) || parent.channel !== null || gone.has(parent.id)) continue;
+    parent.channel = t.message.channel;
+    parent.contact = t.message.contact;
+    parent.replyId = t.id;
+    gone.add(t.id);
+  }
+  return out.filter((c) => !gone.has(c.id));
 }
 
 export function conversationsOf(tasks: Task[]): Conversation[] {

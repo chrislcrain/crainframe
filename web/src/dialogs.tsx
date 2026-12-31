@@ -463,7 +463,9 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   // A card that also carries a message thread (a plan raised in a chat):
   // the thread is read live, and a reply can go out from here.
   const chat = card.channel !== null;
-  const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(card.id) : Promise.resolve(null)), `chat:${card.id}`, chat ? 8000 : 0);
+  /** The thread is the card's own, or that of a reply ticket the card took in. */
+  const replyTicket = card.replyId ?? card.id;
+  const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(replyTicket) : Promise.resolve(null)), `chat:${replyTicket}`, chat ? 8000 : 0);
   const [typed, setReply] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const who = card.contact ?? 'them', channel = CHANNEL[card.channel ?? ''] ?? 'Message';
@@ -472,7 +474,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const replied = m?.recent?.some((r) => !r.event && r.fromMe && r.ts > card.createdAt) ?? false;
   const sendText = async (text: string) => {
     const usingDraft = draft !== null && text === draft.text;
-    const r = await api.sendMessage(card.id, { kind: usingDraft ? 'draft' : 'own', text, draftRevision: usingDraft ? draft.revision : undefined });
+    const r = await api.sendMessage(replyTicket, { kind: usingDraft ? 'draft' : 'own', text, draftRevision: usingDraft ? draft.revision : undefined });
     await Promise.all([reloadChat(), reload()]);
     if (r.paperclipError) throw new Error(`Sent, but the ticket has no record of it: ${r.paperclipError}. Do not send again.`);
   };

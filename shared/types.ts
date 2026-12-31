@@ -409,6 +409,10 @@ export interface Card {
   lastActivityAt: string | null;
   channel: MessageChannel | null;
   contact: string | null;
+  /** The ticket whose thread and draft this card's reply works on, when it
+   *  is not the card's own: a reply ticket filed under it, which the card
+   *  took in rather than leave beside it as a card of its own. */
+  replyId: string | null;
   /** Identifiers of other open tickets about the same thing (same dedupe key). */
   duplicates: string[];
 }

@@ -11,7 +11,7 @@ import { createMessages, MessageError } from '../server/messages';
 import type { IssuePatch, RawRecord, Transport } from '../server/paperclip';
 import type { Relay } from '../server/relay';
 import { buildProfile } from '../server/profile';
-import { cardKindOf, configureShape, normalizeDraft, normalizeIssue, parseMessageMeta, sentComment } from '../server/shape';
+import { cardKindOf, cardsOf, configureShape, normalizeDraft, normalizeIssue, parseMessageMeta, sentComment } from '../server/shape';
 import { useProfile } from './setup-profile';
 
 beforeEach(useProfile);
@@ -182,6 +182,24 @@ describe('a card of another kind that carries a thread', () => {
     expect(out).toEqual({ sent: true, id: 'MSG-1' });
     expect(log).toEqual(['relay:whatsapp:120363000000000000@g.us:in for Sunday', 'comment:Sent via crainframe (own reply):\n\n> in for Sunday']);
     expect(patches).toEqual([]);
+  });
+  it('reads the message lines when they are written as a list', () => {
+    expect(parseMessageMeta('- **Channel:** whatsapp\n- **Thread:** 120363000000000000@g.us\n- **Contact:** Robin')).toMatchObject({ channel: 'whatsapp', thread: '120363000000000000@g.us', contact: 'Robin' });
+  });
+  it('takes a reply ticket filed under a card into that card', () => {
+    use();
+    const now = new Date('2026-10-27T20:00:00Z');
+    const raw = (id: string, over: Record<string, unknown>) => ({ id, identifier: `ACME-${id}`, title: `t${id}`, status: 'in_review', description: 'Nothing special', createdAt: `2026-10-27T19:0${id}:00Z`, ...over });
+    const tasks = [
+      raw('1', { assigneeAgentId: 'a1' }),
+      raw('2', { parentId: '1', description: DESC }),
+      raw('3', { description: 'Channel: imessage\nThread: +15550100\nContact: Sam' }),
+    ].map((r) => normalizeIssue(r, { a1: 'Planner' }, now));
+    const cards = cardsOf(tasks);
+    expect(cards.map((c) => [c.identifier, c.kind, c.channel !== null, c.replyId])).toEqual([['ACME-3', 'reply', true, null], ['ACME-1', 'calendar', true, '2']]);
+    // Once the reply ticket closes, the card is as it was.
+    const after = cardsOf(tasks.map((t) => (t.id === '2' ? { ...t, status: 'done' as const } : t)));
+    expect(after.find((c) => c.id === '1')).toMatchObject({ channel: null, replyId: null });
   });
   it('still closes a plain reply ticket under the same profile', async () => {
     use();
