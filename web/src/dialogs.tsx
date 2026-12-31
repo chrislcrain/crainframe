@@ -315,7 +315,6 @@ const addressesOn = (t: TaskDetail): Guest[] => emailsIn([
 function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known, calendars }: { taskId: string; it: Interaction; onDone: () => void; acceptLabel: string; tell?: Tell | null; /** Addresses written on the ticket, offered as guests. */ known?: Guest[]; /** The instance's calendars, offered when the sheet names one without listing the choices. */ calendars?: string[] }) {
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const [other, setOther] = useState<Record<string, string>>({});
-  const [why, setWhy] = useState('');
   /** What to tell the thread on accepting: null until typed in, so a draft
    *  that arrives late still fills the box. */
   const [confirm, setConfirm] = useState(false);
@@ -378,7 +377,6 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known, calenda
         </div>
       ) : (
         <>
-          <label class="lab" style={{ marginTop: 10 }}>If you decline, why (optional)<input class="fld" value={why} onInput={(e) => setWhy(e.currentTarget.value)} placeholder="Wrong time" /></label>
           {confirm ? (
             <div class="strip">
               <p>Send this to {tell!.who} on {tell!.channel}, then accept? It goes out from your account right away and cannot be taken back.</p>
@@ -387,7 +385,7 @@ function InteractionCard({ taskId, it, onDone, acceptLabel, tell, known, calenda
             </div>
           ) : (
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap', marginTop: 12 }}>
-              <button class="sec" disabled={busy} onClick={() => act(() => api.reject(taskId, it.id, why.trim() || undefined)).then((ok) => ok && onDone())}>Decline</button>
+              <button class="sec" disabled={busy} onClick={() => act(() => api.reject(taskId, it.id)).then((ok) => ok && onDone())}>Decline</button>
               {say && <button class="sec" disabled={busy} onClick={() => act(yes).then((ok) => ok && onDone())}>{changes ? 'Accept with my changes' : acceptLabel} only</button>}
               <button class="btn" disabled={busy} onClick={() => (say ? setConfirm(true) : void act(yes).then((ok) => ok && onDone()))}>{say ? (changes ? 'Accept with my changes and send the reply' : 'Accept and send the reply') : changes ? 'Accept with my changes' : acceptLabel}</button>
             </div>
