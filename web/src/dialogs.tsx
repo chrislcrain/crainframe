@@ -248,7 +248,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
       {confirm === 'dismiss' && <DismissStrip card={card} busy={busy} onKeep={() => setConfirm(null)} onDismiss={(r) => act(() => api.dismiss(card.id, r)).then((ok) => ok && done())} />}
       {confirm === null && (
         <div class="foot">
-          <span class="note">{gmail ? 'Email is draft-only: copy the reply, send it from Gmail, then mark it replied.' : m && !m.sendable ? m.sendBlockedReason : 'Nothing leaves until you press Send and confirm.'}</span>
+          {(gmail || (m && !m.sendable)) && <span class="note">{gmail ? 'Email is draft-only: copy the reply, send it from Gmail, then mark it replied.' : m!.sendBlockedReason}</span>}
           <div class="acts">
             <button class="sec dng" onClick={() => setConfirm('dismiss')}>Dismiss</button>
             <button class="sec" disabled={busy} onClick={() => act(() => api.markDone(card.id, 'Replied outside crainframe.')).then((ok) => ok && done())}>I replied myself</button>
@@ -448,18 +448,26 @@ function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's v
  *  agent put on it at the moment it did. A card still waiting is drawn in
  *  place, ready to answer; one already settled is a line saying how it
  *  ended. The stream opens at its newest end. */
-function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, reload }: { t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean; sending?: boolean; reload: () => unknown }) {
+function Timeline({ t, agentName, taskId, acceptLabel, onDone, apart, sending, reload, reply }: { /** A reply drafted for the card's thread: shown where it was written, with the way to it. */ reply?: { text: string; at: string | null; who: string; open: () => void } | null; t: TaskDetail; agentName: string; taskId: string; acceptLabel: string; onDone: () => void; /** Waiting cards are drawn elsewhere. */ apart?: boolean; sending?: boolean; reload: () => unknown }) {
   const box = useRef<HTMLDivElement>(null);
   const items = useMemo(() => [
     ...t.comments.map((c) => ({ at: c.createdAt, c, it: null as Interaction | null, h: null as Helper | null })),
     ...t.interactions.filter((it) => !apart || it.status !== 'pending').map((it) => ({ at: it.createdAt, c: null as Comment | null, it, h: null as Helper | null })),
     ...answered(t).map((h) => ({ at: h.completedAt!, c: null as Comment | null, it: null as Interaction | null, h })),
-  ].sort((a, b) => a.at.localeCompare(b.at)), [t, apart]);
+    // A draft with no date goes last: it is the newest thing known.
+    ...(reply ? [{ at: reply.at ?? '9', c: null as Comment | null, it: null as Interaction | null, h: null as Helper | null }] : []),
+  ].sort((a, b) => a.at.localeCompare(b.at)), [t, apart, reply?.text, reply?.at]);
   useEffect(() => { const el = box.current; if (el) el.scrollTop = el.scrollHeight; }, [items.length]);
   if (!items.length) return <Waiting t={t} agentName={agentName} sending={sending} reload={reload} />;
   return (
     <div class="thread tall" ref={box} style={{ marginTop: 12 }}>
-      {items.map(({ c, it, h }) => (h ? <Answered key={h.id} h={h} /> : c ? (
+      {items.map(({ c, it, h }) => (h ? <Answered key={h.id} h={h} /> : !c && !it ? (
+        <div class="draft suggested" key="reply">
+          <b class="ct">Suggested reply to {reply!.who}</b>
+          <p class="block" style={{ whiteSpace: 'pre-wrap' }}>{reply!.text}</p>
+          <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button class="btn" onClick={reply!.open}>Review and send<Icon name="right" /></button></div>
+        </div>
+      ) : c ? (
         <Bubble key={c.id} who={c.author.kind === 'user' ? 'You' : c.author.name} side={authorSide(c)} text={c.body} markdown when={ago(c.createdAt)}>
           {c.attachments.length > 0 && <span class="files" style={{ marginTop: 2 }}>{c.attachments.map((a) => <a class="fc" style={{ paddingRight: 10 }} key={a.id} href={a.url} target="_blank" rel="noreferrer">{a.name}</a>)}</span>}
         </Bubble>
@@ -603,7 +611,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
           )}
           {tab === 'agent' && (
             <>
-          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} apart sending={busy && tab === 'agent'} reload={reload} />
+          <Timeline t={t} agentName={card.agent?.name ?? 'the agent'} taskId={card.id} acceptLabel={cal ? 'Accept and add to calendar' : 'Accept'} onDone={() => { onChanged(); void reload(); }} apart sending={busy && tab === 'agent'} reload={reload} reply={m && draft ? { text: draft.text, at: draft.updatedAt, who, open: () => setTab('reply') } : null} />
           <label class="lab" style={{ marginTop: 12 }}>Talk to {card.agent?.name ?? 'the agent'}
             <MentionBox agents={board.agents} skip={card.agent?.id} class="fld" rows={2} value={note} onInput={setNote} placeholder={cal ? 'Make it 8 instead of 7:30. @ tags another agent.' : 'Ask a question or say how it went. @ tags another agent.'} />
           </label>
@@ -620,9 +628,6 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
         ? <DismissStrip card={card} busy={busy} onKeep={() => setConfirm(false)} onDismiss={(r) => act(() => api.dismiss(card.id, r)).then((ok) => ok && done())} />
         : (
           <div class="foot">
-            <span class="note">{cal
-              ? pending.length ? 'Nothing is written to your calendar until you accept.' : 'No proposal is pending on this ticket. Say what you want, or tick it off.'
-              : 'Ticking it off closes the ticket as done, with your note.'}</span>
             <div class="acts">
               <button class="sec dng" onClick={() => setConfirm(true)}>Dismiss</button>
               {cal && card.deadline && <button class="sec" onClick={ics}>Download .ics</button>}
