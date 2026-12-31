@@ -140,7 +140,7 @@ type CardProps = { card: Card; board: Board; onClose: () => void; onChanged: () 
 export function CardDialog(p: CardProps) {
   const k = kindOf(p.board, p.card);
   return (
-    <Dialog label={p.card.title} onClose={p.onClose} wide>
+    <Dialog label={p.card.title} onClose={p.onClose} wide pinned>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 10 }}>
         <span class="kicker" style={{ color: k.tone }}>{kindLabel(p.board, p.card)} · {p.card.identifier}</span>
         <CloseX onClose={p.onClose} />
@@ -186,7 +186,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
       </div>
       {!m && !loadError && <p class="skel">Reading the thread…</p>}
       <Err error={loadError} />
-      <Smooth k={tab}>
+      <Smooth k={tab} end>
       {m && tab === 'thread' && (
         <>
           <ThreadTail m={m} />
@@ -468,7 +468,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             {m && <button class="tab" role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>}
             <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{agentName}{t.comments.length ? ` · ${t.comments.length}` : ''}</button>
           </div>
-          <Smooth k={tab}>
+          <Smooth k={tab} end={tab !== 'main'}>
           {tab === 'main' && (
             <>
           {steps.length > 0 && (

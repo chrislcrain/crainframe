@@ -84,7 +84,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
     const L = live.current;
     let raf = 0;
     // How many stars are drawn. The stars are seeded evenly, so the first n are a thinner copy of the same galaxy.
-    let count = window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 820 ? STARS_SMALL : STARS;
+    let count = window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth <= 820 ? STARS_SMALL : STARS;
     let pace = 16, seen = 0, last = 0, held = 0;
     const draw = (t: number, moving: boolean) => {
       const el = cv.current;

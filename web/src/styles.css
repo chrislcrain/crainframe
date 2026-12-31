@@ -278,10 +278,35 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 /* A phone has little to spare while its keyboard is up, and a pop-up fills its
    screen anyway: the page behind is not drawn at all, and the pop-up is painted
    plainly (no masks, no wide shadows) so a keystroke repaints little. */
-@media (pointer:coarse){
+@media (any-pointer:coarse){
   .shell.dim{filter:none;visibility:hidden;transition:none}
   .scrim{background:#0b0e14}
   .fd{box-shadow:none}
   .fd .thread{-webkit-mask-image:none;mask-image:none}
   .fd .smooth-in{animation:none}
 }
+
+/* A card: the pop-up does not scroll. Its head, tabs and foot stay where they
+   are and the part between them is the one place that scrolls, so a thread
+   inside it runs its full length instead of scrolling a second time. */
+.fd.pinned{display:flex;flex-direction:column;overflow:hidden}
+.fd.pinned::before,.fd.pinned::after{display:none}
+.fd.pinned>*{flex:none}
+.fd.pinned>.smooth{flex:0 1 auto;min-height:96px;overflow-y:auto;overscroll-behavior:contain;margin-inline:-24px;padding-inline:24px;scrollbar-width:thin;scrollbar-color:#ffffff1f transparent}
+.fd.pinned>.smooth.moving{overflow:hidden}
+.fd.pinned>.smooth>div{padding-block:6px 20px}
+.fd.pinned .thread,.fd.pinned .sect.chatbox .thread{max-height:none;overflow:visible;padding-block:4px;-webkit-mask-image:none;mask-image:none}
+.fd.pinned>.tabs{margin-bottom:0}
+.fd.pinned>.foot{position:static;margin:0 -24px -24px}
+.fd.pinned>.foot::before{height:22px}
+.fd.pinned>.strip{margin-top:10px}
+@media (max-width:640px){
+  .fd.pinned{max-height:calc(100dvh - 28px);padding:18px}
+  .fd.pinned>.steps{display:none}
+  .fd.pinned>h2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .fd.pinned>.smooth{margin-inline:-18px;padding-inline:18px}
+  .fd.pinned>.foot{margin:0 -18px -18px;padding:12px 18px 16px}
+}
+.fd.pinned>.tabs{position:relative;z-index:2}
+.fd.pinned>.tabs::after{content:"";position:absolute;left:-24px;right:-24px;top:calc(100% + 1px);height:20px;pointer-events:none;background:linear-gradient(var(--pane),#171c2400)}
+.fd.pinned>.smooth>div{padding-top:16px}

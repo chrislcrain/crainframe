@@ -97,7 +97,7 @@ export function Chip({ agent, size = 20 }: { agent: AgentRef | null; size?: numb
 /** The one pop-up: centred over a dimmed page (the shell behind it is
  *  blurred by the app). Escape or a click outside closes it; focus moves in
  *  when it opens and back out when it closes. */
-export function Dialog({ label, onClose, wide, children }: { label: string; onClose: () => void; wide?: boolean; children: ComponentChildren }) {
+export function Dialog({ label, onClose, wide, pinned, children }: { label: string; onClose: () => void; wide?: boolean; /** The pop-up itself does not scroll: its head and foot stay put and the part between them (a `Smooth`) scrolls. */ pinned?: boolean; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
@@ -116,7 +116,7 @@ export function Dialog({ label, onClose, wide, children }: { label: string; onCl
   return (
     <div class="scrim" onKeyDown={onKey}>
       <button class="scrim-x" aria-label="Close" tabIndex={-1} onClick={onClose} />
-      <div class={`fd${wide ? ' wide' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box}>{children}</div>
+      <div class={`fd${wide ? ' wide' : ''}${pinned ? ' pinned' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box}>{children}</div>
     </div>
   );
 }
@@ -214,20 +214,24 @@ export function MentionBox<T extends Named & { color?: string | null }>({ agents
 
 /** A region whose height follows its content smoothly; when `k` changes the
  *  new content fades in (a tab's panel). */
-export function Smooth({ k, children }: { k: string; children: ComponentChildren }) {
+export function Smooth({ k, end, children }: { k: string; /** Where it scrolls (a pinned pop-up), open at the newest end, as a conversation is read. */ end?: boolean; children: ComponentChildren }) {
   const inner = useRef<HTMLDivElement>(null);
+  const toEnd = useRef(end);
+  toEnd.current = end;
+  const bottom = () => requestAnimationFrame(() => { const o = inner.current?.parentElement; if (o && toEnd.current) o.scrollTop = o.scrollHeight; });
+  useLayoutEffect(() => { const o = inner.current?.parentElement; if (o) o.scrollTop = 0; bottom(); }, [k]);
   const [h, setH] = useState<number | null>(null);
   // Clipped only while it moves, so a menu inside can hang past the edge at rest.
   const [moving, setMoving] = useState(false);
   useLayoutEffect(() => {
     const el = inner.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setH((was) => { const now = el.offsetHeight; if (was !== null && was !== now) setMoving(true); return now; }));
+    const ro = new ResizeObserver(() => { setH((was) => { const now = el.offsetHeight; if (was !== null && was !== now) setMoving(true); return now; }); bottom(); });
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
   return (
-    <div class={`smooth${moving ? ' moving' : ''}`} style={h === null ? undefined : { height: h }} onTransitionEnd={(e) => { if (e.target === e.currentTarget) setMoving(false); }}>
+    <div class={`smooth${moving ? ' moving' : ''}`} style={h === null ? undefined : { height: h }} onTransitionEnd={(e) => { if (e.target === e.currentTarget) { setMoving(false); bottom(); } }}>
       <div ref={inner} style={{ display: 'flow-root' }}><div class="smooth-in" key={k}>{children}</div></div>
     </div>
   );
