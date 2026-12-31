@@ -5,7 +5,7 @@ import type {
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
 import { ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventSheet, fileKind, icsFor, replyState, sizeLabel } from './logic';
-import { Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
+import { Area, Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
  *  saying where a tagged agent was asked when the write brought one in. */
@@ -201,7 +201,7 @@ function ReplyBody({ card, board, onClose, onChanged }: CardProps) {
             </div>
           ) : <p class="block">{m.draft?.noReply ? m.draft.text : 'No suggested reply yet. The agent writes one on its next pass; you can also write your own below.'}</p>}
           <label class="lab" style={{ marginTop: 14 }}>Your reply
-            <textarea class="fld" rows={3} value={text} onInput={(e) => setText(e.currentTarget.value)} placeholder={draft ? 'Leave empty to send the suggested reply as written' : `Write to ${who}`} />
+            <Area class="fld" rows={3} value={text} onInput={setText} placeholder={draft ? 'Leave empty to send the suggested reply as written' : `Write to ${who}`} />
           </label>
         </>
       )}
@@ -504,7 +504,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
             <section class="sect">
               <div class="draft">
                 <div style={{ display: 'flex', gap: 8, alignItems: 'baseline', fontSize: 11 }}><b style={{ letterSpacing: '.08em', textTransform: 'uppercase', color: 'var(--acc)' }}>Reply to {who}</b><span style={{ color: '#929aaa' }}>{replied ? 'you have already written here' : draft ? `suggested · draft ${draft.revision} · ${ago(draft.updatedAt)}${typed !== null && typed !== draft.text ? ' · edited' : ''}` : m.draft?.noReply ? m.draft.text : 'no suggestion yet'}</span></div>
-                <textarea class="fld" rows={2} style={{ marginTop: 8 }} aria-label={`Reply to ${who}`} value={m.sendable ? reply : draft && !replied ? draft.text : ''} readOnly={!m.sendable} onInput={(e) => { setReply(e.currentTarget.value); setSending(false); }} placeholder={`Message ${who} on ${channel}`} />
+                <Area class="fld" rows={2} style={{ marginTop: 8 }} aria-label={`Reply to ${who}`} value={m.sendable ? reply : draft && !replied ? draft.text : ''} readOnly={!m.sendable} onInput={(v) => { setReply(v); setSending(false); }} placeholder={`Message ${who} on ${channel}`} />
                 {!m.sendable && <p class="muted" style={{ margin: '6px 0 0', fontSize: 12.5 }}>{m.sendBlockedReason ?? 'Sending is not available here.'}</p>}
                 {sending ? (
                   <div class="strip">
@@ -750,7 +750,7 @@ export function ArtifactDialog({ artifact, onClose, onChanged }: { artifact: Art
       <Err error={loadError} />
       {doc && <div class="block doc"><Markdown text={doc.body} /></div>}
       <label class="lab" style={{ marginTop: 16 }}>Ask {by} for a revision
-        <textarea class="fld" rows={3} value={text} onInput={(e) => { setText(e.currentTarget.value); setSent(false); }} placeholder="Say what should change" />
+        <Area class="fld" rows={3} value={text} onInput={(v) => { setText(v); setSent(false); }} placeholder="Say what should change" />
       </label>
       <Files files={files} onChange={setFiles}>
         <button class="sec" style={{ marginLeft: 'auto' }} disabled={busy || !text.trim()} onClick={() => void send()}>{busy ? 'Sending…' : 'Send revision'}<Icon name="right" /></button>

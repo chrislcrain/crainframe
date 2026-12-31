@@ -85,7 +85,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
     let raf = 0;
     // How many stars are drawn. The stars are seeded evenly, so the first n are a thinner copy of the same galaxy.
     let count = window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth <= 820 ? STARS_SMALL : STARS;
-    let pace = 16, seen = 0, last = 0, held = 0;
+    let pace = 16, seen = 0, last = 0;
     const draw = (t: number, moving: boolean) => {
       const el = cv.current;
       if (!el) return;
@@ -215,8 +215,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       last = now;
       if (dt > 0 && dt < 250) { pace += (dt - pace) * 0.1; seen++; } else seen = 0;
       if (seen > 45 && pace > SLOW_MS && count > STARS_FLOOR) { count = Math.max(STARS_FLOOR, Math.round(count * 0.8)); seen = 0; }
-      // Under a pop-up the page is blurred: the galaxy holds its frame so that blur is done once.
-      if (cv.current?.closest('.dim')) held += dt; else draw(now - t0 - held, true);
+      draw(now - t0, true);
       raf = requestAnimationFrame(frame);
     };
     const still = () => draw(9000, false);

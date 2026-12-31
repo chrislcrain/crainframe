@@ -154,6 +154,67 @@ export const Markdown = ({ text, class: cls }: { text: string; class?: string })
 
 export const Err = ({ error }: { error: string | null }) => (error ? <p class="err" role="alert">{error}</p> : null);
 
+/** Chrome on iOS reports every keystroke in a focused textarea to its own
+ *  autofill, which holds the next frame for a tenth of a second or more. It
+ *  leaves an editable block alone, so there the box is one. */
+const EDITABLE = typeof navigator !== 'undefined' && (/CriOS/.test(navigator.userAgent) || /[?&]editable\b/.test(location.search));
+
+export interface AreaHandle { focus(): void; /** Where the caret is, or null when text is selected or the box is not focused. */ caret(): number | null; setCaret(n: number): void }
+
+const readEditable = (el: HTMLElement) => {
+  let t = el.innerText.replace(/\u00a0/g, ' ');
+  if (el.lastChild?.nodeName === 'BR' && t.endsWith('\n')) t = t.slice(0, -1);
+  return t === '\n' ? '' : t;
+};
+
+/** A multi-line text box: a textarea, or its stand-in where a textarea is slow (see `EDITABLE`). Plain text either way. */
+export function Area({ value, onInput, onKeyDown, onClick, onBlur, readOnly, rows = 2, placeholder, class: cls, style, handle, ...rest }: {
+  value: string; onInput: (v: string) => void; onKeyDown?: (e: KeyboardEvent) => void; onClick?: () => void; onBlur?: () => void;
+  readOnly?: boolean; rows?: number; placeholder?: string; class?: string; style?: JSX.CSSProperties; handle?: { current: AreaHandle | null };
+  'aria-label'?: string; 'aria-autocomplete'?: 'list'; 'aria-expanded'?: boolean;
+}) {
+  const ta = useRef<HTMLTextAreaElement>(null), ed = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => { const el = ed.current; if (el && readEditable(el) !== value) el.textContent = value; }, [value]);
+  if (handle) {
+    handle.current = EDITABLE ? {
+      focus: () => ed.current?.focus(),
+      caret: () => {
+        const el = ed.current, sel = getSelection();
+        if (!el || !sel || !sel.isCollapsed || !sel.focusNode || !el.contains(sel.focusNode)) return null;
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        r.setEnd(sel.focusNode, sel.focusOffset);
+        return r.toString().length;
+      },
+      setCaret: (n) => {
+        const el = ed.current, sel = getSelection();
+        if (!el || !sel) return;
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let node = walk.nextNode(), left = n;
+        while (node && left > (node.textContent?.length ?? 0)) { left -= node.textContent?.length ?? 0; node = walk.nextNode(); }
+        const r = document.createRange();
+        if (node) r.setStart(node, left); else { r.selectNodeContents(el); r.collapse(false); }
+        r.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(r);
+      },
+    } : {
+      focus: () => ta.current?.focus(),
+      caret: () => { const el = ta.current; return el && el.selectionStart === el.selectionEnd ? el.selectionStart : null; },
+      setCaret: (n) => ta.current?.setSelectionRange(n, n),
+    };
+  }
+  if (!EDITABLE) return <textarea {...rest} ref={ta} class={cls} style={style} rows={rows} value={value} readOnly={readOnly} placeholder={placeholder} onInput={(e) => onInput(e.currentTarget.value)} onKeyDown={onKeyDown} onClick={onClick} onBlur={onBlur} />;
+  return (
+    <div
+      {...rest} ref={ed} class={`area ${cls ?? ''}`} style={{ ...style, '--rows': rows }} role="textbox" aria-multiline="true" aria-readonly={readOnly} tabIndex={0}
+      contentEditable={readOnly ? false : ('plaintext-only' as unknown as boolean)} data-ph={placeholder}
+      onInput={(e) => { const el = e.currentTarget, v = readEditable(el); if (!v && el.firstChild) el.textContent = ''; onInput(v); }}
+      onKeyDown={onKeyDown} onClick={onClick} onBlur={onBlur}
+    />
+  );
+}
+
 /** A text box that tags agents. Typing `@` offers the agents by name (arrow
  *  keys and Enter or Tab to pick, Escape to dismiss); a line under the box
  *  says who gets a ticket of their own for it. `skip` is the agent the message
@@ -163,24 +224,24 @@ export function MentionBox<T extends Named & { color?: string | null }>({ agents
   agents: T[]; skip?: string | null; value: string; onInput: (v: string) => void; onKeyDown?: (e: KeyboardEvent) => void;
   class?: string; rows?: number; placeholder?: string; 'aria-label'?: string;
 }) {
-  const box = useRef<HTMLTextAreaElement>(null);
+  const box = useRef<AreaHandle | null>(null);
   const [menu, setMenu] = useState<{ at: number; query: string } | null>(null);
   const [pick, setPick] = useState(0);
   const others = agents.filter((a) => a.id !== skip);
   const choices = menu ? mentionChoices(menu.query, others) : [];
   const tagged = mentionedAgents(value, others);
-  const look = () => {
-    const el = box.current;
-    setMenu(el && el.selectionStart === el.selectionEnd ? mentionQuery(el.value, el.selectionStart) : null);
+  const look = (text: string) => {
+    const at = box.current?.caret() ?? null;
+    setMenu(at === null ? null : mentionQuery(text, at));
     setPick(0);
   };
   const choose = (a: T) => {
     const el = box.current;
     if (!el || !menu) return;
     const head = `${value.slice(0, menu.at)}@${a.name} `;
-    onInput(head + value.slice(el.selectionStart).replace(/^ /, ''));
+    onInput(head + value.slice(el.caret() ?? value.length).replace(/^ /, ''));
     setMenu(null);
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(head.length, head.length); });
+    requestAnimationFrame(() => { el.focus(); el.setCaret(head.length); });
   };
   const key = (e: KeyboardEvent) => {
     if (choices.length) {
@@ -193,9 +254,9 @@ export function MentionBox<T extends Named & { color?: string | null }>({ agents
   };
   return (
     <span class="mbox">
-      <textarea
-        {...rest} ref={box} value={value} aria-autocomplete="list" aria-expanded={choices.length > 0}
-        onInput={(e) => { onInput(e.currentTarget.value); look(); }} onKeyDown={key} onClick={look} onBlur={() => setMenu(null)}
+      <Area
+        {...rest} handle={box} value={value} aria-autocomplete="list" aria-expanded={choices.length > 0}
+        onInput={(v) => { onInput(v); look(v); }} onKeyDown={key} onClick={() => look(value)} onBlur={() => setMenu(null)}
       />
       {choices.length > 0 && (
         <span class="mmenu" role="listbox" aria-label="Agents">

@@ -266,26 +266,6 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 @keyframes waitdot{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
 @media (prefers-reduced-motion:reduce){.wait,.wait .dots i{animation:none}.wait .dots i{opacity:.8}}
 
-/* Behind a pop-up the page is one blurred picture. Anything still moving in it
-   would make the browser blur the whole page again every frame, which a phone
-   cannot do and keep up with typing; so it holds still until the pop-up closes. */
-.shell.dim,.shell.dim *,.shell.dim *::before,.shell.dim *::after{animation-play-state:paused!important}
-.shell.dim .pane,.shell.dim .card,.shell.dim .tile,.shell.dim .blurb{-webkit-backdrop-filter:none;backdrop-filter:none}
-.shell.dim{pointer-events:none}
-/* The floating bubble sits under a pop-up, out of reach; its glow is a shadow
-   redrawn every frame, so it is put away until the pop-up closes. */
-.app:has(>.scrim) .cos{display:none}
-/* A phone has little to spare while its keyboard is up, and a pop-up fills its
-   screen anyway: the page behind is not drawn at all, and the pop-up is painted
-   plainly (no masks, no wide shadows) so a keystroke repaints little. */
-@media (any-pointer:coarse){
-  .shell.dim{filter:none;visibility:hidden;transition:none}
-  .scrim{background:#0b0e14}
-  .fd{box-shadow:none}
-  .fd .thread{-webkit-mask-image:none;mask-image:none}
-  .fd .smooth-in{animation:none}
-}
-
 /* A card: the pop-up does not scroll. Its head, tabs and foot stay where they
    are and the part between them is the one place that scrolls, so a thread
    inside it runs its full length instead of scrolling a second time. */
@@ -310,3 +290,9 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .fd.pinned>.tabs{position:relative;z-index:2}
 .fd.pinned>.tabs::after{content:"";position:absolute;left:-24px;right:-24px;top:calc(100% + 1px);height:20px;pointer-events:none;background:linear-gradient(var(--pane),#171c2400)}
 .fd.pinned>.smooth>div{padding-top:16px}
+
+/* The stand-in for a textarea (ui.tsx `Area`): an editable block that looks and sizes like one. */
+.area{display:block;text-transform:none;letter-spacing:normal;font-weight:400;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:auto;cursor:text;min-height:calc(var(--rows,2)*1.5em + 22px);max-height:38vh;-webkit-user-select:text;user-select:text}
+.area[data-ph]:empty::before{content:attr(data-ph);color:#929aaa;pointer-events:none}
+.mbox .area{width:100%;box-sizing:border-box}
+.say .area{flex:1;min-width:0;border:0;background:none;outline:none;padding:11px 4px 11px 14px;font:inherit;font-size:15px;line-height:1.5;color:#e8eaf0;min-height:calc(var(--rows,2)*1.5em + 22px)}
