@@ -272,3 +272,16 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .shell.dim,.shell.dim *,.shell.dim *::before,.shell.dim *::after{animation-play-state:paused!important}
 .shell.dim .pane,.shell.dim .card,.shell.dim .tile,.shell.dim .blurb{-webkit-backdrop-filter:none;backdrop-filter:none}
 .shell.dim{pointer-events:none}
+/* The floating bubble sits under a pop-up, out of reach; its glow is a shadow
+   redrawn every frame, so it is put away until the pop-up closes. */
+.app:has(>.scrim) .cos{display:none}
+/* A phone has little to spare while its keyboard is up, and a pop-up fills its
+   screen anyway: the page behind is not drawn at all, and the pop-up is painted
+   plainly (no masks, no wide shadows) so a keystroke repaints little. */
+@media (pointer:coarse){
+  .shell.dim{filter:none;visibility:hidden;transition:none}
+  .scrim{background:#0b0e14}
+  .fd{box-shadow:none}
+  .fd .thread{-webkit-mask-image:none;mask-image:none}
+  .fd .smooth-in{animation:none}
+}
