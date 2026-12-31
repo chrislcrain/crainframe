@@ -320,6 +320,17 @@ export function eventSheet(rows: DetailRow[]): EventSheet | null {
   };
 }
 
+/** The web links written in a text, in order, each once: bare, or the
+ *  target of a markdown link. Trailing punctuation is not part of a link. */
+export function linksIn(text: string): { url: string; host: string }[] {
+  const out: { url: string; host: string }[] = [];
+  for (const m of text.matchAll(/https?:\/\/[^\s<>()\[\]"']+/gi)) {
+    const url = m[0].replace(/[.,;:!?]+$/, '');
+    try { const host = new URL(url).hostname.replace(/^www\./, ''); if (!out.some((l) => l.url === url)) out.push({ url, host }); } catch { /* not a link */ }
+  }
+  return out;
+}
+
 /** An event sheet as the reader may change it before saying yes. Dates are
  *  `YYYY-MM-DD` and times `HH:MM`, as the sheet writes them; `endDate` is
  *  empty when the event ends the day it starts. */

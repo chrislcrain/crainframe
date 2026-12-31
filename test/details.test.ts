@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { acceptWithChanges, clockLabel, consultLine, dayLabel, eventChanges, eventEditOf, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
+import { acceptWithChanges, clockLabel, consultLine, dayLabel, eventChanges, eventEditOf, linksIn, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
 import { configureShape, helpersOf, humanText, pendingAsk, shapeRules } from '../server/shape';
 
 const MD = [
@@ -179,5 +179,14 @@ describe('changing an event before accepting it', () => {
     const got = eventChanges(sheet, { ...eventEditOf(sheet), title: 'Dinner', notes: 'Menu: https://example.com/menu\nBring the tickets.' })!;
     expect(got).toBe('- **Title:** Dinner\n\n**Notes** (in place of the ones proposed):\n\nMenu: https://example.com/menu\nBring the tickets.');
     expect(acceptWithChanges(got)).toMatch(/^Accepted with these changes\./);
+  });
+});
+
+describe('links typed into a field', () => {
+  it('finds each link once, without the punctuation after it', () => {
+    expect(linksIn('Join: https://example.com/j/123?pwd=abc. Slides at [deck](https://www.example.org/d), again https://example.com/j/123?pwd=abc')).toEqual([
+      { url: 'https://example.com/j/123?pwd=abc', host: 'example.com' }, { url: 'https://www.example.org/d', host: 'example.org' },
+    ]);
+    expect(linksIn('no links here')).toEqual([]);
   });
 });

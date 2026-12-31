@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { acceptWithChanges, ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventChanges, type EventEdit, eventEditOf, eventSheet, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
+import { acceptWithChanges, ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, eventChanges, type EventEdit, eventEditOf, eventSheet, linksIn, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
 import { Area, Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -352,6 +352,13 @@ const Rows = ({ rows }: { rows: DetailRow[] }) => (
   <dl class="drows">{rows.map((r) => <div key={r.label}><dt>{r.label}</dt><dd><Markdown text={r.value} class="bub-body-plain" /></dd></div>)}</dl>
 );
 
+/** The links in what is typed into a field, each one to press. */
+function Links({ text }: { text: string }) {
+  const links = linksIn(text);
+  if (!links.length) return null;
+  return <div class="linkrow">{links.map((l) => <a key={l.url} class="chip" style={{ borderStyle: 'solid' }} href={l.url} target="_blank" rel="noreferrer" title={l.url}><Icon name="right" />Open {l.host}</a>)}</div>;
+}
+
 /** A one-line field whose text runs past its edge: a finger dragged along
  *  it slides the text, which touch browsers do not do on their own. */
 const drag = new WeakMap<HTMLInputElement, { x: number; left: number }>();
@@ -386,9 +393,9 @@ function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's v
         </div>
         {e.zone && <p class="event-z">Times in {e.zone.replace(/_/g, ' ')}</p>}
         <div class="event-c wide"><span class="ct">Location</span>{text('location', 'Location', 'A place, an address or a link')}{location && <Aside v={location} />}
-          {v.location.trim() && <a class="chip" style={{ borderStyle: 'solid', alignSelf: 'flex-start', marginTop: 4 }} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.location.trim())}`} target="_blank" rel="noreferrer">Open in Maps</a>}
+          {linksIn(v.location).length > 0 ? <Links text={v.location} /> : v.location.trim() && <a class="chip" style={{ borderStyle: 'solid', alignSelf: 'flex-start', marginTop: 4 }} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.location.trim())}`} target="_blank" rel="noreferrer">Open in Maps</a>}
         </div>
-        <div class="event-c wide"><span class="ct">Notes</span><Area class="fld" rows={3} aria-label="Notes" value={v.notes} onInput={(n) => set({ notes: n })} placeholder="Links, dial-in details, anything you want on the event" /></div>
+        <div class="event-c wide"><span class="ct">Notes</span><Area class="fld" rows={3} aria-label="Notes" value={v.notes} onInput={(n) => set({ notes: n })} placeholder="Links, dial-in details, anything you want on the event" /><Links text={v.notes} /></div>
         {e.more.length > 0 && <Rows rows={e.more} />}
       </div>
     );

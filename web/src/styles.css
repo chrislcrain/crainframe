@@ -341,3 +341,4 @@ html.locked,html.locked body{overflow:hidden}
 @media (max-width:560px){.event.editing .event-g{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.event.editing .event-c{padding:10px}}
 @media (max-width:560px){.event.editing input[type=time]{padding-left:10px;padding-right:6px;font-size:14px}.event.editing input[type=time]::-webkit-calendar-picker-indicator{margin-left:2px;padding:0}}
 .fld.swipe{touch-action:pan-y}
+.linkrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.linkrow .chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.linkrow svg{width:11px;height:11px}
