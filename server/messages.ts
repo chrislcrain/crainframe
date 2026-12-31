@@ -5,6 +5,7 @@ import type { RawRecord, Transport } from './paperclip.js';
 import type { Relay, RelayMessage } from './relay.js';
 import {
   closesOnSend, DRAFT_KEY, normalizeAttachment, normalizeComment, normalizeDraft, normalizeIssue, messageMetaOf, sentComment, sortChronological, type AgentNames,
+  sentLabels,
 } from './shape.js';
 
 /**
@@ -192,7 +193,10 @@ export function createMessages(d: MessageDeps) {
 
         const result: SendResult = { sent: true, id: out.id };
         try {
-          if (closes) await d.pc.updateIssue(String(raw.id), { status: 'done', comment: sentComment(text, kind, revision) });
+          // A ticket that declares its reply with a label has the label say it went.
+          const kvLabels = sentLabels(raw);
+          if (closes) await d.pc.updateIssue(String(raw.id), { status: 'done', comment: sentComment(text, kind, revision), ...(kvLabels ? { kvLabels } : {}) });
+          else if (kvLabels) await d.pc.updateIssue(String(raw.id), { comment: sentComment(text, kind, revision), kvLabels });
           else await d.pc.createComment(String(raw.id), sentComment(text, kind, revision), []);
           metrics.messageSends.inc({ channel: what.channel, kind: what.kind, outcome: 'sent' });
           log.info(sent, 'message sent');

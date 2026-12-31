@@ -7,16 +7,9 @@ import { Chip, Icon, Robot } from './ui';
 const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b' };
 /** A card's kind, as this instance defines it. */
 export const kindOf = (board: Pick<Board, 'kinds'>, c: Card): KindDef => board.kinds.find((k) => k.key === c.kind) ?? FALLBACK_KIND;
-/** The reply kind a card also belongs to: one of another kind whose ticket
- *  carries a message thread (a plan raised in a chat is a calendar entry and
- *  a reply owed). null for a plain card. */
-export const alsoReply = (board: Pick<Board, 'kinds'>, c: Card): KindDef | null =>
-  (c.flow !== 'reply' && c.channel ? board.kinds.find((k) => k.flow === 'reply') ?? null : null);
-/** A card's kind as it reads: "Calendar", or "Calendar + Reply". */
-export const kindLabel = (board: Pick<Board, 'kinds'>, c: Card): string => {
-  const also = alsoReply(board, c);
-  return also ? `${kindOf(board, c).label} + ${also.label}` : kindOf(board, c).label;
-};
+/** A card's kinds as they read: "Calendar", or "Calendar + Reply". */
+export const kindLabel = (board: Pick<Board, 'kinds'>, c: Card): string =>
+  (c.kinds?.length ? c.kinds : [c.kind]).map((key) => board.kinds.find((k) => k.key === key)?.label ?? key).join(' + ');
 
 /** What an agent's line under its name says: what it is doing in the event
  *  on screen, that a run is going, or its Paperclip status. */
@@ -120,7 +113,7 @@ export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => vo
   const mine = agent && asking.some(([id]) => id === agent) ? cards.filter((c) => c.agent?.id === agent) : cards;
   const waiting = mine.filter((c) => !c.stalled), stalled = mine.filter((c) => c.stalled);
   // A card of two kinds is found under either.
-  const isOf = (c: Card, k: string) => c.kind === k || alsoReply(board, c)?.key === k;
+  const isOf = (c: Card, k: string) => c.kind === k || c.kinds.includes(k);
   const count = (k: string) => waiting.filter((c) => isOf(c, k)).length;
   const active = filter === 'all' || filter === 'stalled' || kinds.some((k) => k.key === filter) ? filter : 'all';
   const shown = active === 'all' ? waiting : active === 'stalled' ? stalled : waiting.filter((c) => isOf(c, active));

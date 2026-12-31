@@ -153,6 +153,8 @@ export interface NewIssue {
 export interface IssuePatch {
   status?: string;
   comment?: string;
+  /** Key-value labels to set; Paperclip merges them into the ticket's own. */
+  kvLabels?: Record<string, string>;
 }
 
 export type RawRecord = Record<string, unknown>;

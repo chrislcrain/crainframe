@@ -17,6 +17,7 @@ import { createRelay, RelayError } from './relay.js';
 import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
   addressComment, askTicket, askedNote, helpersOf, pendingAsk, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
+  extraActions,
 } from './shape.js';
 import { mentionedAgents } from '../shared/mentions.js';
 
@@ -152,7 +153,11 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     return {
       agents: nodes, cards, conversations: conversationsOf(tasks), pins,
       fetchedAt: now.toISOString(), publicUrl: cfg.publicUrl, companySlug: cfg.companySlug, companyName: cfg.companyName,
-      kinds: profile.kinds.map(({ key, label, flow, icon, tone }) => ({ key, label, flow, icon, tone })),
+      // The profile's kinds, then one for every action label seen that is none of them.
+      kinds: [
+        ...profile.kinds.map(({ key, label, flow, icon, tone }) => ({ key, label, flow, icon, tone })),
+        ...extraActions(tasks).map((key) => ({ key, label: key.replace(/[-_.]+/g, ' ').replace(/^./, (ch) => ch.toUpperCase()), flow: 'task' as const, icon: 'needs' as const, tone: '#9aa4b8' })),
+      ],
       chiefId: chief?.id ?? null, owner: who,
       rigs: profile.rigs ? { css: '/profile/rigs/rigs.css', defs: profile.rigs } : null,
       canSend: Boolean(relay) && !cfg.relayReadOnly && !cfg.readOnly, readOnly: cfg.readOnly,

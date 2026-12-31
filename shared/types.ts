@@ -42,6 +42,9 @@ export interface Task {
   /** Recurring housekeeping tickets (Paperclip routine runs, and titles the profile ignores); hidden by default. */
   routine: boolean;
   labels: string[];
+  /** What the ticket's `action.<name>` labels declare: each action by name,
+   *  with the state it is in ("proposed", "sent", ...). */
+  actions: Record<string, string>;
   /** Paperclip's originKind (manual, routine_execution, ...). */
   origin: string | null;
   /** Set on message tickets (a profile with `messages`). */
@@ -396,6 +399,9 @@ export interface Card {
   id: string;
   identifier: string;
   kind: CardKind;
+  /** Every kind the card is, its main one first: a plan raised in a chat is
+   *  a calendar entry and a reply owed. Filters find it under each. */
+  kinds: CardKind[];
   flow: CardFlow;
   title: string;
   /** One or two lines saying what it is. */

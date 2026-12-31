@@ -11,7 +11,7 @@ import { createMessages, MessageError } from '../server/messages';
 import type { IssuePatch, RawRecord, Transport } from '../server/paperclip';
 import type { Relay } from '../server/relay';
 import { buildProfile } from '../server/profile';
-import { cardKindOf, cardsOf, configureShape, normalizeDraft, normalizeIssue, parseMessageMeta, sentComment } from '../server/shape';
+import { cardKindOf, cardsOf, configureShape, extraActions, sentLabels, normalizeDraft, normalizeIssue, parseMessageMeta, sentComment } from '../server/shape';
 import { useProfile } from './setup-profile';
 
 beforeEach(useProfile);
@@ -200,6 +200,33 @@ describe('a card of another kind that carries a thread', () => {
     // Once the reply ticket closes, the card is as it was.
     const after = cardsOf(tasks.map((t) => (t.id === '2' ? { ...t, status: 'done' as const } : t)));
     expect(after.find((c) => c.id === '1')).toMatchObject({ channel: null, replyId: null });
+  });
+  it('lets action labels decide what a card is, on the ticket and on those filed under it', () => {
+    use();
+    const now = new Date('2026-10-27T20:00:00Z');
+    const raw = (id: string, over: Record<string, unknown>) => ({ id, identifier: `ACME-${id}`, title: `t${id}`, status: 'in_review', description: 'Nothing special', createdAt: `2026-10-27T19:0${id}:00Z`, ...over });
+    const shape = (rows: Record<string, unknown>[]) => rows.map((r) => normalizeIssue(r, { a1: 'Planner' }, now));
+    // A plain ticket labelled as two actions, one of them unknown to the profile.
+    const tasks = shape([
+      raw('1', { kvLabels: { 'action.calendar': 'proposed', 'action.sign': 'open', other: 'x' } }),
+      raw('2', { parentId: '1', description: DESC, kvLabels: { 'action.reply': 'drafted' } }),
+      raw('3', { assigneeAgentId: 'a1', kvLabels: { 'action.calendar': 'accepted', 'action.do': 'open' } }),
+    ]);
+    expect(tasks[0].actions).toEqual({ calendar: 'proposed', sign: 'open' });
+    expect(extraActions(tasks)).toEqual(['sign']);
+    const cards = cardsOf(tasks);
+    expect(cards.map((c) => [c.identifier, c.kind, c.flow, c.kinds, c.replyId])).toEqual([
+      ['ACME-3', 'do', 'task', ['do'], null],
+      ['ACME-1', 'calendar', 'calendar', ['calendar', 'reply', 'sign'], '2'],
+    ]);
+    // The reply goes out: the label closes, and the card is no longer a reply.
+    const after = cardsOf(shape([
+      raw('1', { description: DESC, kvLabels: { 'action.calendar': 'proposed', 'action.reply': 'sent' } }),
+    ]));
+    expect(after[0]).toMatchObject({ kind: 'calendar', kinds: ['calendar'], channel: null });
+    expect(sentLabels({ kvLabels: { 'action.reply': 'drafted' } })).toEqual({ 'action.reply': 'sent' });
+    expect(sentLabels({ kvLabels: { 'action.reply': 'sent' } })).toBeNull();
+    expect(sentLabels({})).toBeNull();
   });
   it('still closes a plain reply ticket under the same profile', async () => {
     use();

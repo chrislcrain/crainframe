@@ -68,6 +68,40 @@ export function actorOf(agentId: unknown, userId: unknown, names: AgentNames): A
 export const isRoutine = (title: string): boolean => rules.ignoreTitles.some((re) => re.test(title.trim()));
 export const isRoutineIssue = (raw: RawRecord): boolean => raw.originKind === 'routine_execution' || isRoutine(String(raw.title ?? ''));
 /** Label names off an issue, whichever way the transport spells them. */
+// ------------------------------------------------------------ actions ----
+// A ticket says what it asks of its reader with key-value labels:
+// `action.<name>` set to a state word. Any name is an action; nothing here
+// knows the list. A handful of state words mean the action is over, and
+// every other value means it is still open.
+
+export const ACTION_PREFIX = 'action.';
+const CLOSED_STATES = new Set(['accepted', 'declined', 'sent', 'retired', 'done', 'dismissed', 'closed', 'cancelled']);
+export const actionOpen = (state: string): boolean => !CLOSED_STATES.has(state.trim().toLowerCase());
+export function actionsOf(raw: RawRecord): Record<string, string> {
+  const kv = raw.kvLabels ?? raw.kv_labels, out: Record<string, string> = {};
+  if (!kv || typeof kv !== 'object' || Array.isArray(kv)) return out;
+  for (const [k, v] of Object.entries(kv as RawRecord)) {
+    const name = k.toLowerCase().startsWith(ACTION_PREFIX) ? k.slice(ACTION_PREFIX.length).trim().toLowerCase() : '';
+    if (name && typeof v === 'string' && v.trim()) out[name] = v.trim().toLowerCase();
+  }
+  return out;
+}
+/** The key of the profile's reply kind, which is also the name of the reply action. */
+const replyKey = (): string | null => rules.kinds.find((k) => k.flow === 'reply')?.key ?? null;
+/** The labels to write when a reply goes out from a ticket that declares a
+ *  reply action still open; null when it declares none. */
+export function sentLabels(raw: RawRecord): Record<string, string> | null {
+  const key = replyKey(), state = key ? actionsOf(raw)[key] : undefined;
+  return key && state && actionOpen(state) ? { [`${ACTION_PREFIX}${key}`]: 'sent' } : null;
+}
+/** Action names on these tickets that are not kinds of the profile, in the
+ *  order first seen: each becomes a kind of its own on the board. */
+export function extraActions(tasks: Task[]): string[] {
+  const known = new Set(rules.kinds.map((k) => k.key)), out: string[] = [];
+  for (const t of tasks) for (const name of Object.keys(t.actions)) if (!known.has(name) && !out.includes(name)) out.push(name);
+  return out;
+}
+
 export const labelsOf = (raw: RawRecord): string[] =>
   (Array.isArray(raw.labels) ? raw.labels : []).map((l) => (typeof l === 'string' ? l : str((l as RawRecord)?.name))).filter((l): l is string => Boolean(l));
 
@@ -173,6 +207,7 @@ export function normalizeIssue(raw: RawRecord, names: AgentNames, now: Date): Ta
     deadline: parseDeadline(sections.deadline, now),
     routine: isRoutineIssue(raw),
     labels: labelsOf(raw),
+    actions: actionsOf(raw),
     origin: str(raw.originKind),
     message: messageMetaOf(description),
     dedupeKey: dedupeKeyOf(description),
@@ -709,7 +744,7 @@ export function cardsOf(tasks: Task[]): Card[] {
     }
     const kind = cardKindOf(t);
     const card: Card = {
-      id: t.id, identifier: t.identifier, kind: kind.key, flow: kind.flow, title: t.title, sub: previewOf(t), agent: t.assignee, status: t.status,
+      id: t.id, identifier: t.identifier, kind: kind.key, kinds: [kind.key], flow: kind.flow, title: t.title, sub: previewOf(t), agent: t.assignee, status: t.status,
       stalled: t.status === 'blocked' && t.message === null, deadline: t.deadline, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt,
       channel: t.message?.channel ?? null, contact: t.message?.contact ?? null, replyId: null, duplicates: [],
     };
@@ -728,6 +763,44 @@ export function cardsOf(tasks: Task[]): Card[] {
     parent.contact = t.message.contact;
     parent.replyId = t.id;
     gone.add(t.id);
+  }
+  // What the labels declare wins over what was read from the ticket: an open
+  // action is a kind the card is, a closed one is a kind it is no longer. An
+  // open action on a ticket filed under a card is the card's too, and that
+  // ticket is not a second card.
+  const reply = replyKey(), byId = new Map(tasks.map((t) => [t.id, t]));
+  for (const t of open) {
+    const parent = t.parentId ? cards.get(t.parentId) : undefined;
+    if (!parent || gone.has(parent.id)) continue;
+    const mine = Object.entries(t.actions).filter(([, state]) => actionOpen(state));
+    if (!mine.length) continue;
+    const own = byId.get(parent.id)?.actions ?? {};
+    for (const [name] of mine) if (!(name in own) && !parent.kinds.includes(name)) parent.kinds.push(name);
+    if (reply && t.message && t.actions[reply] && actionOpen(t.actions[reply]) && parent.flow !== 'reply' && !parent.replyId) {
+      parent.channel = t.message.channel;
+      parent.contact = t.message.contact;
+      parent.replyId = t.id;
+    }
+    gone.add(t.id);
+  }
+  for (const c of out) {
+    if (gone.has(c.id)) continue;
+    if (reply && c.channel && c.flow !== 'reply' && !c.kinds.includes(reply)) c.kinds.push(reply);
+    const own = Object.entries(byId.get(c.id)?.actions ?? {});
+    const on = own.filter(([, state]) => actionOpen(state)).map(([name]) => name);
+    const off = own.filter(([, state]) => !actionOpen(state)).map(([name]) => name);
+    // A ticket that declares an open action is what it declares, not what it was read as.
+    if (on.length) c.kinds = [...on, ...c.kinds.filter((k) => k !== c.kind && !on.includes(k))];
+    c.kinds = c.kinds.filter((k) => !off.includes(k));
+    if (!c.kinds.length) c.kinds = [c.kind];
+    if (!c.kinds.includes(c.kind)) {
+      c.kind = c.kinds[0];
+      c.flow = rules.kinds.find((k) => k.key === c.kind)?.flow ?? 'task';
+    }
+    // The main kind, then the profile's kinds in its order, then the rest as found.
+    const rank = (k: string) => { const i = rules.kinds.findIndex((r) => r.key === k); return i < 0 ? rules.kinds.length : i; };
+    c.kinds = [c.kind, ...c.kinds.filter((k) => k !== c.kind).sort((a, b) => rank(a) - rank(b))];
+    if (reply && off.includes(reply) && c.flow !== 'reply') { c.channel = null; c.contact = null; c.replyId = null; }
   }
   return out.filter((c) => !gone.has(c.id));
 }
