@@ -312,3 +312,7 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .fd.pinned>.foot,.fd.pinned>.strip{margin-top:auto}
 @media (max-width:640px){.fd.pinned{height:calc(100dvh - 28px)}}
 @media (prefers-reduced-motion:reduce){.helpers{animation:none}}
+
+/* A pop-up is open: the page behind holds its place, and a scroll that reaches the end of something inside the pop-up stops there. */
+html.locked,html.locked body{overflow:hidden}
+.scrim,.scrim *{overscroll-behavior:contain}

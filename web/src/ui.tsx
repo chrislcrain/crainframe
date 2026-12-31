@@ -97,12 +97,33 @@ export function Chip({ agent, size = 20 }: { agent: AgentRef | null; size?: numb
 /** The one pop-up: centred over a dimmed page (the shell behind it is
  *  blurred by the app). Escape or a click outside closes it; focus moves in
  *  when it opens and back out when it closes. */
+let openDialogs = 0;
 export function Dialog({ label, onClose, wide, pinned, children }: { label: string; onClose: () => void; wide?: boolean; /** The pop-up itself does not scroll: its head and foot stay put and the part between them (a `Smooth`) scrolls. */ pinned?: boolean; children: ComponentChildren }) {
   const box = useRef<HTMLDivElement>(null);
+  const scrim = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const before = document.activeElement as HTMLElement | null;
     box.current?.focus();
     return () => before?.focus?.();
+  }, []);
+  // The page behind never scrolls while a pop-up is open. A wheel or a drag
+  // moves what can scroll inside the pop-up under it, and nothing otherwise.
+  useEffect(() => {
+    const root = document.documentElement, el = scrim.current;
+    if (++openDialogs === 1) root.classList.add('locked');
+    const scrolls = (from: EventTarget | null) => {
+      for (let n = from as HTMLElement | null; n && n !== el; n = n.parentElement) {
+        if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return true;
+      }
+      return false;
+    };
+    const hold = (e: Event) => { if (!scrolls(e.target)) e.preventDefault(); };
+    el?.addEventListener('wheel', hold, { passive: false });
+    el?.addEventListener('touchmove', hold, { passive: false });
+    return () => {
+      el?.removeEventListener('wheel', hold); el?.removeEventListener('touchmove', hold);
+      if (--openDialogs === 0) root.classList.remove('locked');
+    };
   }, []);
   const onKey = (e: KeyboardEvent) => {
     if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
@@ -114,7 +135,7 @@ export function Dialog({ label, onClose, wide, pinned, children }: { label: stri
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   return (
-    <div class="scrim" onKeyDown={onKey}>
+    <div class="scrim" ref={scrim} onKeyDown={onKey}>
       <button class="scrim-x" aria-label="Close" tabIndex={-1} onClick={onClose} />
       <div class={`fd${wide ? ' wide' : ''}${pinned ? ' pinned' : ''}`} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} ref={box}>{children}</div>
     </div>
