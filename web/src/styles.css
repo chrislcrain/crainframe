@@ -342,3 +342,9 @@ html.locked,html.locked body{overflow:hidden}
 @media (max-width:560px){.event.editing input[type=time]{padding-left:10px;padding-right:6px;font-size:14px}.event.editing input[type=time]::-webkit-calendar-picker-indicator{margin-left:2px;padding:0}}
 .fld.swipe{touch-action:pan-y}
 .linkrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.linkrow .chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.linkrow svg{width:11px;height:11px}
+/* Installed on a phone the page runs under the status bar, the camera
+   cut-out and the home bar: pop-ups keep clear of all four edges. */
+:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+.scrim{padding:max(14px,var(--st)) max(14px,var(--sr)) max(14px,var(--sb)) max(14px,var(--sl))}
+.fd,.fd.wide{max-height:calc(100dvh - max(14px,var(--st)) - max(14px,var(--sb)))}
+@media (max-width:640px){.fd.pinned{height:calc(100dvh - max(14px,var(--st)) - max(14px,var(--sb)));max-height:none}}
