@@ -208,7 +208,7 @@ export function App() {
       </div>
       {board && error && <p class="err" role="alert" style={{ position: 'fixed', left: 90, bottom: 16, zIndex: 45, maxWidth: 420 }}>Paperclip: {error}</p>}
       <ChiefBubble board={board} onSent={(id) => { void loadBoard(); const c = board && chiefOf(board); if (c) setOpen({ type: 'agent', id: c.id, convo: id }); }} />
-      {board && open?.type === 'card' && <CardDialog card={open.card} board={board} onClose={() => setOpen(null)} onChanged={() => void loadBoard()} />}
+      {board && open?.type === 'card' && <CardDialog card={board.cards.find((c) => c.id === open.card.id) ?? open.card} board={board} onClose={() => setOpen(null)} onChanged={() => void loadBoard()} />}
       {board && agent && open?.type === 'agent' && (
         <AgentDialog
           key={`${agent.id}:${open.convo ?? ''}`} agent={agent} board={board} initial={open.convo} onClose={() => setOpen(null)} onChanged={loadBoard} onPin={pin}

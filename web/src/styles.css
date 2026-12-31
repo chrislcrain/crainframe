@@ -324,3 +324,10 @@ html.locked,html.locked body{overflow:hidden}
 .event.editing input[type=date],.event.editing input[type=time]{min-height:42px;color-scheme:dark}
 .event.editing .event-h .fld{flex:1;min-width:0;font-size:18px;font-weight:600;letter-spacing:-.02em}
 .event.editing .fld:not(:focus):not(:hover){background:transparent;border-color:#ffffff14}
+
+/* A tab a card gained while open: it widens into the row, nudging the tabs
+   after it along, then glows a few times. */
+.tab.born{overflow:hidden;white-space:nowrap;animation:tab-in .7s cubic-bezier(.2,.8,.2,1) both,tab-pulse 1.3s ease-in-out .7s 3}
+@keyframes tab-in{from{max-width:0;padding-left:0;padding-right:0;opacity:0}to{max-width:320px;opacity:1}}
+@keyframes tab-pulse{50%{color:#fff;text-shadow:0 0 16px var(--acc);box-shadow:inset 0 -2px 0 var(--acc),inset 0 -22px 22px -16px color-mix(in srgb,var(--acc) 45%,transparent)}}
+@media (prefers-reduced-motion:reduce){.tab.born{animation:tab-pulse 1.3s ease-in-out 1}}

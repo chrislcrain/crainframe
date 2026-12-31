@@ -466,6 +466,10 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   // A card that also carries a message thread (a plan raised in a chat):
   // the thread is read live, and a reply can go out from here.
   const chat = card.channel !== null;
+  /** The card gained its thread while it was open: the new tab grows in
+   *  and calls attention to itself, rather than being there from the start. */
+  const hadChat = useRef(chat);
+  const grew = chat && !hadChat.current;
   /** The thread is the card's own, or that of a reply ticket the card took in. */
   const replyTicket = card.replyId ?? card.id;
   const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(replyTicket) : Promise.resolve(null)), `chat:${replyTicket}`, chat ? 8000 : 0);
@@ -516,7 +520,7 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
         <>
           <div class="tabs" role="tablist" aria-label="Parts of this card">
             <button class="tab" role="tab" aria-selected={tab === 'main'} onClick={() => setTab('main')}>{k.label}{pending.length ? ` · ${pending.length} waiting` : ''}</button>
-            {m && <button class="tab" role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>}
+            {m && <button class={`tab${grew ? ' born' : ''}`} role="tab" aria-selected={tab === 'reply'} onClick={() => setTab('reply')}>Reply · {who}</button>}
             <button class="tab" role="tab" aria-selected={tab === 'agent'} onClick={() => setTab('agent')}>{agentName}{t.comments.length ? ` · ${t.comments.length}` : ''}</button>
           </div>
           <Smooth k={tab} end={tab !== 'main'}>
