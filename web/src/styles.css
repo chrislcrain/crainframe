@@ -322,3 +322,5 @@ html.locked,html.locked body{overflow:hidden}
 .event.editing .event-c{gap:6px}
 .event.editing .fld{font-size:15px}
 .event.editing input[type=date],.event.editing input[type=time]{min-height:42px;color-scheme:dark}
+.event.editing .event-h .fld{flex:1;min-width:0;font-size:18px;font-weight:600;letter-spacing:-.02em}
+.event.editing .fld:not(:focus):not(:hover){background:transparent;border-color:#ffffff14}

@@ -362,29 +362,32 @@ function Details({ rows, edit, onEdit }: { rows: DetailRow[]; /** The reader's v
   const { start, end, location } = e;
   const sameDay = !end?.date || end.date === start.date;
   const set = (patch: Partial<EventEdit>) => onEdit?.({ ...(edit ?? eventEditOf(e)), ...patch });
-  if (edit) {
-    const text = (k: 'title' | 'location', label: string, ph: string) => <input class="fld" aria-label={label} value={edit[k]} placeholder={ph} onInput={(ev) => set({ [k]: ev.currentTarget.value })} />;
+  if (onEdit) {
+    // A proposal still open is its own form: the fields are the sheet.
+    const v = edit ?? eventEditOf(e);
+    const text = (k: 'title' | 'location', label: string, ph: string) => <input class="fld" aria-label={label} value={v[k]} placeholder={ph} onInput={(ev) => set({ [k]: ev.currentTarget.value })} />;
     return (
       <div class="event editing">
-        <div class="event-h"><span class="ct">Change what you like, then accept</span><button class="chip" style={{ borderStyle: 'solid' }} onClick={() => onEdit?.(null)}>Put it back</button></div>
-        {text('title', 'Title', 'Title')}
+        <div class="event-h">{text('title', 'Title', 'Title')}{eventChanges(e, v) && <button class="chip" style={{ borderStyle: 'solid', flex: 'none' }} onClick={() => onEdit(null)}>Put it back</button>}</div>
         <div class="event-g">
-          <label class="event-c"><span class="ct"><Icon name="cal" />Date</span><input class="fld" type="date" value={edit.date} onInput={(ev) => set({ date: ev.currentTarget.value })} />
-            {edit.endDate && <><span>to</span><input class="fld" type="date" aria-label="End date" value={edit.endDate} min={edit.date} onInput={(ev) => set({ endDate: ev.currentTarget.value })} /></>}
+          <label class="event-c"><span class="ct"><Icon name="cal" />Date</span><input class="fld" type="date" value={v.date} onInput={(ev) => set({ date: ev.currentTarget.value })} />
+            {v.endDate && <><span>to</span><input class="fld" type="date" aria-label="End date" value={v.endDate} min={v.date} onInput={(ev) => set({ endDate: ev.currentTarget.value })} /></>}
           </label>
-          <label class="event-c"><span class="ct">Start</span><input class="fld" type="time" value={edit.start} onInput={(ev) => set({ start: ev.currentTarget.value })} /></label>
-          <label class="event-c"><span class="ct">End</span><input class="fld" type="time" value={edit.end} onInput={(ev) => set({ end: ev.currentTarget.value })} /></label>
+          <label class="event-c"><span class="ct">Start</span><input class="fld" type="time" value={v.start} onInput={(ev) => set({ start: ev.currentTarget.value })} /><Aside v={start} /></label>
+          <label class="event-c"><span class="ct">End</span><input class="fld" type="time" value={v.end} onInput={(ev) => set({ end: ev.currentTarget.value })} />{end && <Aside v={end} />}</label>
         </div>
         {e.zone && <p class="event-z">Times in {e.zone.replace(/_/g, ' ')}</p>}
-        <label class="event-c wide"><span class="ct">Location</span>{text('location', 'Location', 'A place, an address or a link')}</label>
-        <div class="event-c wide"><span class="ct">Notes</span><Area class="fld" rows={3} aria-label="Notes" value={edit.notes} onInput={(v) => set({ notes: v })} placeholder="Links, dial-in details, anything you want on the event" /></div>
+        <div class="event-c wide"><span class="ct">Location</span>{text('location', 'Location', 'A place, an address or a link')}{location && <Aside v={location} />}
+          {v.location.trim() && <a class="chip" style={{ borderStyle: 'solid', alignSelf: 'flex-start', marginTop: 4 }} href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(v.location.trim())}`} target="_blank" rel="noreferrer">Open in Maps</a>}
+        </div>
+        <div class="event-c wide"><span class="ct">Notes</span><Area class="fld" rows={3} aria-label="Notes" value={v.notes} onInput={(n) => set({ notes: n })} placeholder="Links, dial-in details, anything you want on the event" /></div>
         {e.more.length > 0 && <Rows rows={e.more} />}
       </div>
     );
   }
   return (
     <div class="event">
-      {(e.title || onEdit) && <div class="event-h">{e.title ? <p class="event-t">{e.title}</p> : <span />}{onEdit && <button class="chip" style={{ borderStyle: 'solid' }} onClick={() => onEdit(eventEditOf(e))}>Edit details</button>}</div>}
+      {e.title && <p class="event-t">{e.title}</p>}
       <div class="event-g">
         <div class="event-c">
           <span class="ct"><Icon name="cal" />Date</span>
