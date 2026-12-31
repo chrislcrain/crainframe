@@ -265,3 +265,10 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .wait-off{width:7px;height:7px;border-radius:50%;background:#929aaa66;margin:0 4px}
 @keyframes waitdot{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
 @media (prefers-reduced-motion:reduce){.wait,.wait .dots i{animation:none}.wait .dots i{opacity:.8}}
+
+/* Behind a pop-up the page is one blurred picture. Anything still moving in it
+   would make the browser blur the whole page again every frame, which a phone
+   cannot do and keep up with typing; so it holds still until the pop-up closes. */
+.shell.dim,.shell.dim *,.shell.dim *::before,.shell.dim *::after{animation-play-state:paused!important}
+.shell.dim .pane,.shell.dim .card,.shell.dim .tile,.shell.dim .blurb{-webkit-backdrop-filter:none;backdrop-filter:none}
+.shell.dim{pointer-events:none}
