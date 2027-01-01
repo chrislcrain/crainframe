@@ -8,7 +8,9 @@ interface Orb { id: string; n: string; c: string; r: number; th: number; w: numb
 interface Pulse { a: string | null; b: string | null; t0: number; c: string }
 interface Ripple { x: number; y: number; t0: number }
 
-const STARS = 11000, DUST = 520;
+const STARS = 34000, DUST = 1100;
+/** A phone draws fewer stars, and any screen that cannot keep up sheds more. */
+const STARS_SMALL = 11000, STARS_FLOOR = 4000, SLOW_MS = 21;
 const COLS = ['#ffffff', '#ffffff', '#cfe6ff', '#7cc0ff', '#2d9cff', '#ffb3b5', '#ff5a5e', '#c0b6ff', '#8fe9ff'];
 /** Wave number and speed of the swell that rolls out from the core. */
 const WK = 11, WS = 1.3;
@@ -19,9 +21,11 @@ function seed(): { stars: Star[]; dust: [number, number, number, number][] } {
   const gauss = () => (rnd() + rnd() + rnd() - 1.5) / 1.5;
   const stars: Star[] = [];
   for (let i = 0; i < STARS; i++) {
-    const halo = rnd() < 0.2, r = halo ? 0.12 + rnd() * 1.15 : Math.pow(rnd(), 0.82) * 1.1;
-    const th = halo ? rnd() * 6.283 : (i % 3) * 2.094 + r * 4.6 + gauss() * (0.2 + 0.5 * (1 - Math.min(1, r)));
-    stars.push({ r, th, w: 0.05 / (0.22 + r), z: gauss() * 0.06 * Math.max(0.1, 1 - r), s: 0.8 + rnd() * rnd() * 2.2, c: (rnd() * COLS.length) | 0, a: 0.35 + rnd() * 0.65, tw: rnd() * 6.283, tf: 0.5 + rnd() * 2, big: i % 120 === 0 });
+    const halo = rnd() < 0.11, r = halo ? 0.12 + rnd() * 1.3 : Math.pow(rnd(), 0.8) * 1.26;
+    const th = halo ? rnd() * 6.283 : (i % 3) * 2.094 + r * 4.6 + gauss() * (0.26 + 0.3 * (1 - Math.min(1, r)));
+    // An arm has breadth: its stars are scattered across it, wider farther out.
+    const rr = halo ? r : Math.max(0.02, r + gauss() * (0.08 + 0.17 * r));
+    stars.push({ r: rr, th, w: 0.05 / (0.22 + rr), z: gauss() * 0.06 * Math.max(0.1, 1 - rr), s: (halo ? 0.8 : 0.95) + rnd() * rnd() * (halo ? 2.2 : 2.7), c: (rnd() * COLS.length) | 0, a: 0.35 + rnd() * 0.65, tw: rnd() * 6.283, tf: 0.5 + rnd() * 2, big: i % 200 === 0 });
   }
   const dust: [number, number, number, number][] = [];
   for (let i = 0; i < DUST; i++) dust.push([rnd(), rnd(), 0.3 + rnd() * 0.7, rnd() * 6.283]);
@@ -79,6 +83,9 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
     const t0 = performance.now();
     const L = live.current;
     let raf = 0;
+    // How many stars are drawn. The stars are seeded evenly, so the first n are a thinner copy of the same galaxy.
+    let count = window.matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0 || window.innerWidth <= 820 ? STARS_SMALL : STARS;
+    let pace = 16, seen = 0, last = 0;
     const draw = (t: number, moving: boolean) => {
       const el = cv.current;
       if (!el) return;
@@ -94,7 +101,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       g.clearRect(0, 0, W, H);
       const wide = W > 820, sec = t / 1000, dim = wide ? 1 : 0.55;
       // The disc keeps its own angle; the pointer only moves the stars near it.
-      const cx = W * (wide ? 0.56 : 0.5), cy = H * (wide ? 0.47 : 0.42);
+      const cx = W * (wide ? 0.56 : 0.5), cy = H * (wide ? 0.47 : 0.66);
       const R = Math.min(W * 0.43, H * 0.66), tilt = 0.46, rot = -0.42, cr = Math.cos(rot), sr = Math.sin(rot);
       const at = (r: number, th: number, z = 0): [number, number] => { const x = Math.cos(th) * r * R, y = Math.sin(th) * r * R * tilt - z * R; return [cx + x * cr - y * sr, cy + x * sr + y * cr]; };
       const mx = moving && L.mouse ? L.mouse[0] : -9999, my = moving && L.mouse ? L.mouse[1] : -9999, REACH = 150;
@@ -105,7 +112,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       g.fillStyle = '#cfe6ff';
       for (const d of dust) {
         g.globalAlpha = dim * 0.5 * d[2] * (0.55 + 0.45 * Math.sin(d[3] + sec * 0.7));
-        g.fillRect(d[0] * W, d[1] * H, d[2] * 1.4, d[2] * 1.4);
+        g.beginPath(); g.arc(d[0] * W, d[1] * H, d[2] * 0.8, 0, 6.283); g.fill();
       }
       // Nebula: slow clouds of colour riding the arms, breathing.
       const cloud = (r: number, th: number, rad: number, i: number, a: number) => {
@@ -115,7 +122,8 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
       };
       cloud(0.5, 0.4, R * 0.5, 4, 0.2); cloud(0.62, 2.5, R * 0.46, 6, 0.13); cloud(0.55, 4.5, R * 0.5, 7, 0.17); cloud(0.9, 1.4, R * 0.4, 8, 0.1); cloud(0.85, 3.6, R * 0.42, 4, 0.12);
 
-      for (const s of stars) {
+      for (let i = 0; i < count; i++) {
+        const s = stars[i];
         // The swell: a wave rolls outward, lifting and brightening what it passes.
         const wave = Math.sin(s.r * WK - sec * WS), th = s.th + sec * s.w;
         const p = at(s.r + 0.013 * wave * (0.3 + s.r), th, s.z + 0.016 * s.r * Math.sin(th * 3 + sec * 0.8));
@@ -138,7 +146,7 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
           const z = s.s * (1 + lift * 0.6);
           g.globalAlpha = Math.min(1, a);
           g.fillStyle = COLS[s.c];
-          g.fillRect(p[0], p[1], z, z);
+          g.beginPath(); g.arc(p[0], p[1], z * 0.58, 0, 6.283); g.fill();
         }
       }
       g.globalAlpha = dim;
@@ -201,7 +209,15 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
         pop.style.visibility = 'visible';
       }
     };
-    const frame = (now: number) => { draw(now - t0, true); raf = requestAnimationFrame(frame); };
+    const frame = (now: number) => {
+      // Frames that keep coming late mean the screen cannot draw this many: shed a fifth and look again.
+      const dt = now - last;
+      last = now;
+      if (dt > 0 && dt < 250) { pace += (dt - pace) * 0.1; seen++; } else seen = 0;
+      if (seen > 45 && pace > SLOW_MS && count > STARS_FLOOR) { count = Math.max(STARS_FLOOR, Math.round(count * 0.8)); seen = 0; }
+      draw(now - t0, true);
+      raf = requestAnimationFrame(frame);
+    };
     const still = () => draw(9000, false);
     const start = () => { cancelAnimationFrame(raf); if (mq.matches) still(); else raf = requestAnimationFrame(frame); };
     L.redraw = () => { if (mq.matches) requestAnimationFrame(still); };
@@ -233,8 +249,8 @@ function Galaxy({ agents, chiefId, event, running, selected, onPick, popup }: {
   return <canvas ref={cv} role="img" aria-label={`A turning galaxy that ripples like water. ${core?.name ?? 'The lead agent'} sits at the core and ${names.join(', ')} orbit it, with light passing between them when one hands work to another. Click an agent to see what it has been doing.`} />;
 }
 
-export function Home({ board, artifactCount, recent, event, running, go, onAgent }: {
-  board: Board; artifactCount: number | null; recent: LiveEvent[]; event: LiveEvent | null; running: Set<string>; go: (path: string) => void; onAgent: (id: string) => void;
+export function Home({ board, recent, event, running, go, onAgent }: {
+  board: Board; recent: LiveEvent[]; event: LiveEvent | null; running: Set<string>; go: (path: string) => void; onAgent: (id: string) => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -269,15 +285,17 @@ export function Home({ board, artifactCount, recent, event, running, go, onAgent
           </div>
         )}
         <div class="hello" style={{ position: 'relative', maxWidth: 460 }}>
-          <img src="/logo-word.png" alt="Crainframe" style={{ display: 'block', height: 30, margin: '0 0 26px', mixBlendMode: 'screen' }} />
+          <div class="brand">
+            <img src="/mark.png" alt="" />
+            <img src="/wordmark.png" alt="Crainframe" />
+          </div>
           <p style={{ fontFamily: "ui-monospace, 'SF Mono', Menlo, monospace", fontSize: 'clamp(40px, 5vw, 64px)', letterSpacing: '-.03em', lineHeight: 1, fontVariantNumeric: 'tabular-nums' }}>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</p>
           <h1 style={{ margin: '14px 0 22px', fontSize: 'clamp(30px, 3.4vw, 46px)', letterSpacing: '-.05em', fontWeight: 600, lineHeight: 1.15 }}>{hello}{board.owner ? `, ${board.owner}` : ''}<span style={{ color: '#ff3b3f' }}>.</span></h1>
           <a class="go" {...link('/agents')}>Open the floor<Icon name="right" /></a>
         </div>
-        <div style={{ position: 'relative', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 12 }}>
+        <div class="tiles">
           <a class="tile" {...link('/agents')}><span class="cap">Agents on</span><span class="num">{on}<span style={{ fontSize: 18, color: '#929aaa' }}> / {board.agents.length}</span></span><span class="sub">{running.size ? `${running.size} running right now` : 'All idle right now'}</span></a>
           <a class="tile" {...link('/agents#needs')}><span class="cap">Waiting on you</span><span class="num">{waiting.length}</span><span class="sub">{board.kinds.map((k) => `${by(k.key)} ${k.label.toLowerCase()}`).join(' · ')}</span></a>
-          <a class="tile" {...link('/agents#artifacts')}><span class="cap">Artifacts</span><span class="num">{artifactCount ?? '…'}</span><span class="sub">Documents the agents wrote recently</span></a>
           <a class="tile" {...link('/agents')}><span class="cap">Conversations</span><span class="num">{open}</span><span class="sub">Open with an agent</span></a>
         </div>
       </section>

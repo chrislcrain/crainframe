@@ -38,6 +38,17 @@ h1,h2,h3,p{margin:0}
 .scrim{position:fixed;inset:0;z-index:50;display:grid;place-items:center;padding:14px;background:#080e1699;animation:fdfade 250ms ease}
 .scrim-x{position:absolute;inset:0;border:0;background:none;cursor:default}
 .fd:focus{outline:none}
+/* a card: wider, and its thread is the main thing in it */
+.fd.wide{width:min(880px,100%);max-height:92vh}
+.thread.tall{max-height:min(560px,54vh)}
+.thread .draft{margin-top:0}
+.fd .sect{margin-top:22px}
+.fd .sect-h{display:flex;align-items:center;gap:8px;margin:0 0 10px;padding-bottom:8px;border-bottom:1px solid #ffffff1f;font-size:11px;font-weight:650;letter-spacing:.14em;text-transform:uppercase;color:#d5dae4}
+.fd .sect-h svg{width:14px;height:14px;color:var(--acc)}
+.fd .sect-h span{margin-left:auto;font-weight:400;letter-spacing:0;text-transform:none;font-size:12px;color:#929aaa}
+.fd .sect.chatbox .thread{max-height:min(240px,28vh);padding:10px 12px;border:1px solid #ffffff14;border-radius:16px;background:#0000002e}
+.fd .sect .draft+.draft{margin-top:12px}
+.fd details.more>summary{cursor:pointer;min-height:32px;font-size:12.5px;color:#929aaa}
 .fd h2{font-size:24px;line-height:1.25;letter-spacing:-.035em;font-weight:550}
 .kicker{font-size:11px;font-weight:600;letter-spacing:.1em;text-transform:uppercase}
 .meta{margin-top:8px;font-size:12.5px;color:#929aaa}
@@ -83,9 +94,10 @@ h1,h2,h3,p{margin:0}
 .err{margin-top:12px;padding:10px 12px;border-radius:12px;border:1px solid #ff6b6b40;background:#ff6b6b12;color:#ffc9c9;font-size:13px;line-height:1.5}
 .ok{color:#3fbf7f;font-size:12.5px}
 .muted{color:#929aaa;font-size:13px;line-height:1.55}
-.btn:disabled,.sec:disabled,.arrow:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.btn:disabled,.sec:disabled,.arrow:disabled,.arrow[aria-disabled=true]{opacity:.45;cursor:not-allowed;filter:none}
 .btn{cursor:pointer}a.btn,a.sec{text-decoration:none}a.btn:hover{color:#0b1016}
 .banner{margin:0 4px 18px;padding:10px 14px;border-radius:12px;border:1px solid #f0a93b55;background:#f0a93b14;color:#ffd9a0;font-size:12.5px}
+.row{flex:1;min-width:0;width:auto}
 .row .pre{font-size:12.5px;color:#929aaa;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tag{font-size:10px;letter-spacing:.08em;text-transform:uppercase;padding:2px 7px;border-radius:8px;border:1px solid #ffffff24;color:#b3b9c6;flex:none}
 .tag.live-t{color:#3fbf7f;border-color:#3fbf7f55}
@@ -100,6 +112,15 @@ a.tile:hover,button.tile:hover{border-color:#ffffff4d;transform:translateY(-2px)
 .cap{font-size:10px;font-weight:600;letter-spacing:.15em;text-transform:uppercase;color:#b3b9c6}
 .sub{font-size:12px;color:#929aaa;line-height:1.45}
 .go{display:inline-flex;align-items:center;gap:8px;min-height:46px;padding:0 20px;border-radius:14px;background:var(--acc);color:#061019;font-size:14px;font-weight:650}.go:hover{color:#061019;filter:brightness(1.12)}
+
+/* a text box that tags agents with @ */
+.mbox{position:relative;display:block;flex:1;min-width:0}.mbox textarea{display:block;width:100%;box-sizing:border-box}
+.mmenu{position:absolute;left:0;bottom:calc(100% + 6px);z-index:60;display:flex;flex-direction:column;gap:2px;min-width:220px;max-width:100%;padding:6px;border-radius:14px;border:1px solid #ffffff26;background:#0d1119f7;box-shadow:0 18px 50px #000000b3;animation:fdin .18s cubic-bezier(.16,1,.3,1)}
+.mmenu button{display:flex;align-items:center;gap:10px;min-height:38px;padding:0 10px;border:0;border-radius:9px;background:none;color:#e8eaf0;font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.mmenu button[aria-selected=true]{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.mnote{display:block;margin-top:6px;font-size:12px;font-weight:400;letter-spacing:0;text-transform:none;color:var(--acc)}
+.say .mnote{margin:0;padding:0 14px 8px}
+@media (prefers-reduced-motion:reduce){.mmenu{animation:none}}
 
 /* chief of staff bubble */
 .cos{position:fixed;right:24px;bottom:24px;z-index:40;box-sizing:border-box;width:min(440px,calc(100vw - 32px));display:flex;flex-direction:column;align-items:flex-end;gap:12px;pointer-events:none}
@@ -148,8 +169,215 @@ select.chip{appearance:none;-webkit-appearance:none;padding-right:13px;cursor:po
 .sec.danger{color:#ff8f91;border-color:#ff3b3f66}.sec.danger:hover{background:#ff3b3f24}
 
 /* home: the words sit on the galaxy, and an agent's blurb floats by its light */
+/* the mark with the name under it */
+.brand{display:inline-flex;flex-direction:column;align-items:center;gap:16px;margin:0 0 28px}
+.brand img:first-child{display:block;height:clamp(150px,19vh,210px)}
+.brand img:last-child{display:block;height:clamp(32px,4.2vh,46px)}
 .hero .hello{text-shadow:0 2px 22px #06080d,0 0 6px #06080d}
 .blurb{position:absolute;left:0;top:0;z-index:3;width:min(300px,calc(100% - 24px));box-sizing:border-box;display:flex;gap:12px;align-items:flex-start;padding:14px 16px;border-radius:18px;border:1px solid #ffffff2e;background:#0b0e14e0;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:0 18px 50px #000a,0 0 0 1px #2d9cff22;animation:popA .28s cubic-bezier(.22,1,.36,1)}
 .blurb b{font-size:14px;letter-spacing:-.01em}.blurb p{margin:4px 0 10px;font-size:12.5px;line-height:1.5;color:#c5cad6}
 @keyframes popA{from{opacity:0;scale:.92}to{opacity:1;scale:1}}
 @media (prefers-reduced-motion:reduce){.blurb{animation:none}}
+
+/* ---- pop-ups: soft edges ------------------------------------------------
+   Panels are lit from a corner and their outlines fade out; rules fade at
+   both ends; anything that scrolls dissolves into its edge, by how far it
+   has been scrolled. */
+.fd{--pane:#171c24;border:1px solid transparent;scrollbar-width:thin;scrollbar-color:#ffffff1f transparent;
+  background:radial-gradient(110% 55% at 0% 0%,color-mix(in srgb,var(--acc) 15%,transparent),transparent 62%) padding-box,radial-gradient(90% 45% at 100% 100%,#8b7cf61f,transparent 60%) padding-box,linear-gradient(var(--pane),var(--pane)) padding-box,linear-gradient(165deg,#ffffff52,#ffffff12 38%,#ffffff05 70%,color-mix(in srgb,var(--acc) 30%,transparent)) border-box;
+  box-shadow:0 40px 120px #000000a6,0 0 90px color-mix(in srgb,var(--acc) 9%,transparent)}
+/* Fades are always there and the content is padded clear of them, so
+   nothing is dimmed at rest and nothing is ever cut off hard mid-scroll. */
+.fd::before,.fd::after{content:"";display:block;position:sticky;z-index:4;height:30px;pointer-events:none;margin-inline:-24px}
+.fd::before{top:-24px;margin-top:-24px;margin-bottom:-6px;border-radius:28px 28px 0 0;background:linear-gradient(var(--pane) 20%,#171c2400)}
+.fd::after{bottom:-24px;margin-bottom:-24px;margin-top:-6px;border-radius:0 0 28px 28px;background:linear-gradient(#171c2400,var(--pane) 80%)}
+.thread{--fade:34px;scrollbar-width:thin;scrollbar-color:#ffffff1f transparent;padding:var(--fade) 4px;
+  -webkit-mask-image:linear-gradient(#0000,#000 var(--fade),#000 calc(100% - var(--fade)),#0000);mask-image:linear-gradient(#0000,#000 var(--fade),#000 calc(100% - var(--fade)),#0000)}
+.fd:has(>.foot)::after{display:none}
+.fd>.foot{position:sticky;bottom:-24px;z-index:4;margin:34px -24px -24px;padding:14px 24px 22px;border-radius:0 0 27px 27px;background:radial-gradient(70% 160% at 100% 100%,#8b7cf61f,transparent 60%),var(--pane)}
+.fd>.foot::before{content:"";position:absolute;left:0;right:0;bottom:100%;height:34px;pointer-events:none;background:linear-gradient(#171c2400,var(--pane))}
+.fd .sect.chatbox .thread{border:0;border-radius:0;background:none;max-height:min(300px,34vh)}
+.tabs{display:flex;gap:4px;margin:10px 0 14px;border-bottom:1px solid;border-image:linear-gradient(90deg,#ffffff2e,#ffffff14 55%,transparent) 1}
+.tab{transition:color .2s}.tab[aria-selected=true]{border-bottom-color:transparent;background:linear-gradient(90deg,transparent,var(--acc) 20%,var(--acc) 80%,transparent) bottom/100% 2px no-repeat;text-shadow:0 0 18px color-mix(in srgb,var(--acc) 60%,transparent)}
+.fd .sect-h{border-bottom:1px solid;border-image:linear-gradient(90deg,#ffffff2e,#ffffff10 60%,transparent) 1}
+.foot{border-top:1px solid;border-image:linear-gradient(90deg,transparent,#ffffff26 18%,#ffffff26 82%,transparent) 1}
+.bub-body{border:0;background:linear-gradient(140deg,#ffffff12,#ffffff07);box-shadow:inset 0 1px 0 #ffffff12}
+.bub-row.me .bub-body{background:linear-gradient(140deg,color-mix(in srgb,var(--acc) 30%,transparent),color-mix(in srgb,var(--acc) 14%,transparent))}
+.bub-row.sys .bub-body{background:none;box-shadow:none;color:#929aaa;text-align:center}
+.block{background:linear-gradient(100deg,#ffffff0d,#ffffff03 80%,transparent)}
+.draft,.strip{border:1px solid color-mix(in srgb,var(--acc) 26%,transparent);border-radius:18px;padding:14px 16px;background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 11%,transparent),color-mix(in srgb,var(--acc) 6%,transparent))}
+.strip.danger{border-color:#ff6b6b3d;background:linear-gradient(180deg,#ff6b6b1c,#ff6b6b0d)}
+.fd .fld{border-color:#ffffff14;background:#0000002b;transition:border-color .2s,box-shadow .2s}
+.fd .fld:focus{outline:none;border-color:color-mix(in srgb,var(--acc) 60%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent),0 0 26px color-mix(in srgb,var(--acc) 18%,transparent)}
+.steps li{border-color:transparent;background:#ffffff0a}
+.smooth.moving{overflow:clip;overflow-clip-margin:12px}
+.smooth{transition:height .38s cubic-bezier(.22,1,.36,1)}
+.smooth-in{animation:smoothin .42s cubic-bezier(.22,1,.36,1) both}
+@keyframes smoothin{from{opacity:0;transform:translateY(8px)}}
+@media (prefers-reduced-motion:reduce){.smooth.moving{overflow:visible}}
+.event{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.event-t{margin:0;font-size:19px;font-weight:600;letter-spacing:-.02em}
+.event-g{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:10px}
+.event-c{display:flex;flex-direction:column;gap:3px;min-width:0;padding:12px 14px;border-radius:14px;background:#0000002b}
+.event-c .ct{display:flex;align-items:center;gap:6px;margin-bottom:3px}.event-c .ct svg{width:12px;height:12px;color:var(--acc)}
+.event-c b{font-size:16px;font-weight:600;letter-spacing:-.01em;overflow-wrap:anywhere}
+.event-c small,.event-c>span:not(.ct):not(.tocheck){font-size:12px;color:#929aaa;line-height:1.45}
+.event-c .bub-body-plain{font-size:13.5px;line-height:1.55;color:#d5d9e2}
+.event-z{margin:-4px 2px 0;font-size:11.5px;color:#929aaa}
+.tocheck{align-self:flex-start;padding:2px 8px;border-radius:20px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#f0a93b;background:#f0a93b1f}
+.drows{display:grid;gap:8px;margin:4px 0 0}.drows>div{display:grid;grid-template-columns:110px 1fr;gap:12px;align-items:baseline}
+.drows dt{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:#929aaa}.drows dd{margin:0;font-size:13.5px;line-height:1.5;color:#d5d9e2;min-width:0}
+.drows dd p{margin:0}
+@media (max-width:560px){.event-g{grid-template-columns:1fr 1fr}.event-g>:first-child{grid-column:1/-1}.drows>div{grid-template-columns:1fr;gap:2px}}
+.tiles{position:relative;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px}
+/* A phone's home is one fixed screen: nothing scrolls, so a finger dragged
+   across it only stirs the stars. */
+@media (max-width:767px){
+  .app.home,.app.home .shell{height:100dvh;min-height:0;overflow:hidden;overscroll-behavior:none}
+  .app.home .shell{flex-direction:column;flex-wrap:nowrap}
+  .app.home main{flex:1;min-height:0;padding:8px 8px 10px;display:flex}
+  .app.home .hero{min-height:0;padding:18px 16px 14px;gap:10px;border-radius:22px;touch-action:none;-webkit-user-select:none;user-select:none}
+  .app.home .brand{gap:10px;margin-bottom:14px}
+  .app.home .brand img:first-child{height:clamp(64px,13dvh,120px)}
+  .app.home .brand img:last-child{height:clamp(17px,3dvh,28px)}
+  .app.home .hello h1{margin:8px 0 14px!important}
+  .tiles{grid-template-columns:repeat(3,1fr);gap:8px;margin-right:74px}
+  .tiles .tile{padding:10px 11px;border-radius:14px;gap:3px;min-width:0}
+  .tiles .tile .sub{display:none}
+  .tiles .tile .cap{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+.fileimg{display:block;max-width:100%;max-height:62vh;margin:0 auto;border-radius:16px;box-shadow:0 18px 50px #00000080}
+.filepdf{display:block;width:100%;height:min(66vh,760px);border:0;border-radius:16px;background:#fff}
+.filetext{margin:0;max-height:56vh;overflow:auto;font:12.5px/1.6 ui-monospace,'SF Mono',Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+/* ---- panes, cards and tiles ---------------------------------------------
+   The original grey, more see-through, over a blurred ground. */
+.pane{background:linear-gradient(145deg,#ffffff09,#ffffff02),#171a2180;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.card{background:linear-gradient(145deg,#ffffff0a,#ffffff02),#171a2185;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+.tile{background:linear-gradient(145deg,#ffffff08,#ffffff02),#0b0e148c;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}
+
+/* What became of a message just sent: three dots while it is on its way or being answered. */
+.wait{display:flex;align-items:center;gap:10px;margin:2px 4px 0;font-size:12.5px;color:#929aaa;animation:smoothin .25s ease-out}
+.wait.working{color:#b9e6cf}
+.wait .dots{display:inline-flex;gap:4px;padding:8px 10px;border-radius:12px;background:#ffffff0d}
+.wait .dots i{width:5px;height:5px;border-radius:50%;background:var(--acc);animation:waitdot 1.2s ease-in-out infinite}
+.wait.working .dots i{background:#3fbf7f}
+.wait .dots i:nth-child(2){animation-delay:.15s}.wait .dots i:nth-child(3){animation-delay:.3s}
+.wait-off{width:7px;height:7px;border-radius:50%;background:#929aaa66;margin:0 4px}
+@keyframes waitdot{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
+@media (prefers-reduced-motion:reduce){.wait,.wait .dots i{animation:none}.wait .dots i{opacity:.8}}
+
+/* A card: the pop-up does not scroll. Its head, tabs and foot stay where they
+   are and the part between them is the one place that scrolls, so a thread
+   inside it runs its full length instead of scrolling a second time. */
+.fd.pinned{display:flex;flex-direction:column;overflow:hidden}
+.fd.pinned::before,.fd.pinned::after{display:none}
+.fd.pinned>*{flex:none}
+.fd.pinned>.smooth{flex:0 1 auto;min-height:96px;overflow-y:auto;overscroll-behavior:contain;margin-inline:-24px;padding-inline:24px;scrollbar-width:thin;scrollbar-color:#ffffff1f transparent}
+.fd.pinned>.smooth.moving{overflow:hidden}
+.fd.pinned>.smooth>div{padding-block:6px 20px}
+.fd.pinned .thread,.fd.pinned .sect.chatbox .thread{max-height:none;overflow:visible;padding-block:4px;-webkit-mask-image:none;mask-image:none}
+.fd.pinned>.tabs{margin-bottom:0}
+.fd.pinned>.foot{position:static;margin:0 -24px -24px}
+.fd.pinned>.foot::before{height:22px}
+.fd.pinned>.strip{margin-top:10px}
+@media (max-width:640px){
+  .fd.pinned{max-height:calc(100dvh - 28px);padding:18px}
+  .fd.pinned>.steps{display:none}
+  .fd.pinned>h2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .fd.pinned>.smooth{margin-inline:-18px;padding-inline:18px}
+  .fd.pinned>.foot{margin:0 -18px -18px;padding:12px 18px 16px}
+}
+.fd.pinned>.tabs{position:relative;z-index:2}
+.fd.pinned>.tabs::after{content:"";position:absolute;left:-24px;right:-24px;top:calc(100% + 1px);height:20px;pointer-events:none;background:linear-gradient(var(--pane),#171c2400)}
+.fd.pinned>.smooth>div{padding-top:16px}
+
+/* The stand-in for a textarea (ui.tsx `Area`): an editable block that looks and sizes like one. */
+.area{display:block;text-transform:none;letter-spacing:normal;font-weight:400;text-align:left;white-space:pre-wrap;overflow-wrap:anywhere;overflow-y:auto;cursor:text;min-height:calc(var(--rows,2)*1.5em + 22px);max-height:38vh;-webkit-user-select:text;user-select:text}
+.area[data-ph]:empty::before{content:attr(data-ph);color:#929aaa;pointer-events:none}
+.mbox .area{width:100%;box-sizing:border-box}
+.say .area{flex:1;min-width:0;border:0;background:none;outline:none;padding:11px 4px 11px 14px;font:inherit;font-size:15px;line-height:1.5;color:#e8eaf0;min-height:calc(var(--rows,2)*1.5em + 22px)}
+
+/* The agents an agent has brought in, under the line that says so. */
+.waitbox{display:flex;flex-direction:column;gap:6px}
+.helpers{list-style:none;margin:0 4px 0 14px;padding:0;display:flex;flex-direction:column;gap:5px;animation:smoothin .25s ease-out}
+.helpers li{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#929aaa}
+.helpers li b{font-weight:600;color:#d5d9e2}
+.helpers li.on span{color:#b9e6cf}
+.helpers li.done{opacity:.6}
+.wait.consulting{color:#cfe6ff}
+/* A card opens at the size it keeps: its head and foot sit where they will, and only the middle changes. */
+.fd.pinned{height:min(88vh,880px)}
+.fd.pinned>.smooth{flex:1 1 0;transition:none}
+.fd.pinned>.smooth.moving{overflow-y:auto}
+.fd.pinned>.foot,.fd.pinned>.strip{margin-top:auto}
+@media (max-width:640px){.fd.pinned{height:calc(100dvh - 28px)}}
+@media (prefers-reduced-motion:reduce){.helpers{animation:none}}
+
+/* A pop-up is open: the page behind holds its place, and a scroll that reaches the end of something inside the pop-up stops there. */
+html.locked,html.locked body{overflow:hidden}
+.scrim,.scrim *{overscroll-behavior:contain}
+
+/* An event proposal being changed before it is accepted. */
+.event-h{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.event.editing .event-c{gap:6px}
+.event.editing .fld{font-size:15px}
+.event.editing input[type=date],.event.editing input[type=time]{min-height:42px;color-scheme:dark}
+.event.editing .event-h .fld{flex:1;min-width:0;font-size:18px;font-weight:600;letter-spacing:-.02em}
+.event.editing .fld:not(:focus):not(:hover){background:transparent;border-color:#ffffff14}
+
+/* A tab a card gained while open: it widens into the row, pushing the tabs
+   after it aside, then breathes orange for about half a minute, or until it
+   is opened, so the change is not missed. */
+.tab.born{--new:#ff9a3c;overflow:hidden;white-space:nowrap;border-radius:10px 10px 0 0;animation:tab-in .9s cubic-bezier(.16,1,.3,1) both,tab-breathe 2.5s ease-in-out .9s 12}
+.tab.born[aria-selected=true]{animation:tab-in .9s cubic-bezier(.16,1,.3,1) both}
+@keyframes tab-in{from{max-width:0;padding-left:0;padding-right:0;opacity:0;transform:translateY(6px)}60%{opacity:1}to{max-width:320px;opacity:1;transform:none}}
+@keyframes tab-breathe{0%,100%{color:color-mix(in srgb,var(--new) 55%,#b3b9c6);box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--new) 45%,transparent)}50%{color:#fff;text-shadow:0 0 16px var(--new);box-shadow:inset 0 -2px 0 var(--new),inset 0 -26px 24px -16px color-mix(in srgb,var(--new) 55%,transparent),0 0 18px -4px color-mix(in srgb,var(--new) 70%,transparent)}}
+@keyframes tab-hold{0%,97%{color:var(--new);box-shadow:inset 0 -2px 0 var(--new)}}
+@media (prefers-reduced-motion:reduce){.tab.born,.tab.born[aria-selected=true]{animation:none}.tab.born:not([aria-selected=true]){animation:tab-hold 30s linear 1}}
+/* Date and time fields keep a native width on touch browsers unless told
+   otherwise: hold every field inside its cell. */
+.event.editing .event-g{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr)}
+.event.editing .fld{display:block;width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+.event.editing input[type=date],.event.editing input[type=time]{-webkit-appearance:none;appearance:none;text-align:left}
+.event.editing input::-webkit-date-and-time-value{text-align:left;min-width:0}
+.event.editing .event-h .fld{width:auto}
+@media (max-width:560px){.event.editing .event-g{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.event.editing .event-c{padding:10px}}
+@media (max-width:560px){.event.editing input[type=time]{padding-left:10px;padding-right:6px;font-size:14px}.event.editing input[type=time]::-webkit-calendar-picker-indicator{margin-left:2px;padding:0}}
+.fld.swipe{touch-action:pan-y}
+.linkrow{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}.linkrow .chip{display:inline-flex;align-items:center;gap:5px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.linkrow svg{width:11px;height:11px}
+/* Installed on a phone the page runs under the status bar, the camera
+   cut-out and the home bar: pop-ups keep clear of all four edges. */
+:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
+.scrim{padding:max(14px,var(--st)) max(14px,var(--sr)) max(14px,var(--sb)) max(14px,var(--sl))}
+.fd,.fd.wide{max-height:calc(100dvh - max(14px,var(--st)) - max(14px,var(--sb)))}
+@media (max-width:640px){.fd.pinned{height:calc(100dvh - max(14px,var(--st)) - max(14px,var(--sb)));max-height:none}}
+.answered{display:flex;align-items:center;justify-content:center;gap:7px;margin:2px 0;font-size:12px;color:#929aaa}.answered b{font-weight:600;color:#d5d9e2}
+.foot>.acts:only-child{margin-left:auto}
+.draft.suggested{display:flex;flex-direction:column;gap:8px;margin:6px 0;animation:smoothin .3s ease-out}.draft.suggested .block{margin:0}
+@media (prefers-reduced-motion:reduce){.draft.suggested{animation:none}}
+.kindrow{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 2px}.kindrow .chip{display:inline-flex;align-items:center;gap:5px;font-size:12px}.kindrow .chip svg{width:12px;height:12px}.kindrow .chip:disabled{cursor:default}
+@media (max-width:640px){.kindrow{margin:6px 0 0}}
+
+/* Who is invited: settled addresses, then a caret for the next one. */
+.guests{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-height:42px;padding:6px 8px;box-sizing:border-box;border-radius:12px;border:1px solid #ffffff14;background:transparent;cursor:text;transition:border-color .2s,box-shadow .2s,background .2s}
+.guests:hover,.guests.on{background:#0000002b}
+.guests.on{border-color:color-mix(in srgb,var(--acc) 60%,transparent);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 16%,transparent)}
+.guests.bad{border-color:#f0a93b99}
+.guests.still{min-height:0;padding:0;border:0;cursor:default}.guests.still:hover{background:transparent}
+.guests input{flex:1 1 150px;min-width:0;padding:4px 2px;border:0;outline:0;background:transparent;color:inherit;font:inherit;font-size:15px}
+.guest{display:inline-flex;align-items:center;gap:2px;max-width:100%;padding:3px 4px 3px 10px;border-radius:20px;font-size:13.5px;color:#e6edf8;background:color-mix(in srgb,var(--acc) 22%,transparent);border:1px solid color-mix(in srgb,var(--acc) 40%,transparent);animation:guest-in .22s cubic-bezier(.16,1,.3,1)}
+.guests.still .guest{padding-right:10px;animation:none}
+.guest>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.guest button{flex:none;width:22px;height:22px;padding:0;border:0;border-radius:50%;background:transparent;color:inherit;font-size:15px;line-height:1;cursor:pointer;opacity:.7}
+.guest button:hover,.guest button:focus-visible{opacity:1;background:#ffffff1f}
+.guest-offers{position:absolute;z-index:6;left:0;right:0;top:calc(100% + 6px);margin:0;padding:6px;list-style:none;border-radius:14px;border:1px solid #ffffff26;background:#0d1118f7;box-shadow:0 18px 50px #000000b3}
+.guest-offers li{display:flex;flex-direction:column;gap:1px;padding:8px 10px;border-radius:9px;font-size:13.5px;cursor:pointer;overflow:hidden}
+.guest-offers li span{color:#929aaa;overflow:hidden;text-overflow:ellipsis}.guest-offers li b+span{font-size:12px}.guest-offers li:not(:has(b)) span{color:inherit}
+.guest-offers li.on,.guest-offers li:hover{background:color-mix(in srgb,var(--acc) 22%,transparent)}
+.guest-bad{flex-basis:100%;color:#f0a93b;font-size:12px}
+@keyframes guest-in{from{opacity:0;transform:scale(.9)}}
+@media (prefers-reduced-motion:reduce){.guest{animation:none}}
+.fd .event.editing select.fld.fld.fld{min-height:42px;padding-right:34px;color-scheme:dark;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#929aaa 50%),linear-gradient(135deg,#929aaa 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer}
+
+/* the bubble: the clip leads, so the text starts closer to it */
+.say .clip~.area,.say .clip~* .area,.say .clip~textarea{padding-left:4px}

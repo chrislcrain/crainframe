@@ -31,6 +31,8 @@ export interface KindMatch {
   user?: boolean;
   /** Paperclip's originKind, e.g. "manual". */
   origin?: string;
+  /** Regex on the ticket's `Key:` line. */
+  key?: string;
 }
 
 interface KindRuleFile {
@@ -39,7 +41,10 @@ interface KindRuleFile {
   flow?: CardFlow;
   icon?: KindDef['icon'];
   tone?: string;
-  match?: KindMatch;
+  /** One rule, or several: the kind matches when any one of them does. */
+  match?: KindMatch | KindMatch[];
+  /** The state words its `action.<key>` label takes when set from the app. */
+  states?: { open?: string; closed?: string };
 }
 
 interface AgentRuleFile {
@@ -50,6 +55,8 @@ interface AgentRuleFile {
   color?: string;
   /** Left-to-right position among siblings on the chart. */
   order?: number;
+  /** How bringing this agent in on a ticket reads, as "<verb> <name>": "researching with". */
+  verb?: string;
 }
 
 interface ProfileFile {
@@ -60,10 +67,14 @@ interface ProfileFile {
   messages?: boolean;
   briefsTitle?: string;
   ignoreTitles?: string[];
+  /** Regular expressions (multi-line) for text in ticket descriptions that is for agents or code; matches are left out of what a person is shown. */
+  hideText?: string[];
   ignoreDocumentKeys?: string[];
   ignoreDocumentPrefixes?: string[];
   agents?: Record<string, AgentRuleFile>;
   kinds?: KindRuleFile[];
+  /** Names of the calendars the person may put an event on, their main one first; offered on an event proposal that names a calendar without listing the choices itself. */
+  calendars?: string[];
 }
 
 /** What a card rule is tested against. */
@@ -75,6 +86,7 @@ export interface KindSubject {
   title: string;
   labels: string[];
   origin: string | null;
+  key: string | null;
 }
 
 export interface KindRule extends KindDef {
@@ -93,9 +105,11 @@ export interface Profile {
   briefsTitle: string | null;
   /** Titles of tickets that are housekeeping, on top of Paperclip's own routine marker. */
   ignoreTitles: RegExp[];
+  hideText: RegExp[];
   ignoreDocumentKeys: string[];
   ignoreDocumentPrefixes: string[];
   kinds: KindRule[];
+  calendars: string[];
   rigs: Record<string, RigDef> | null;
   /** The look of an agent, from its Paperclip record. */
   lookOf: (agent: { id: string; name: string; urlKey: string | null; avatarUrl: string | null }) => AgentAppearance;
@@ -137,31 +151,39 @@ const re = (src: string, what: string): RegExp => {
   try { return new RegExp(src, 'i'); } catch { throw new Error(`profile: ${what} is not a valid regular expression: ${src}`); }
 };
 
+function compileMatch(m: KindMatch, kind: string): (s: KindSubject) => boolean {
+  const statuses = m.status === undefined ? null : new Set(Array.isArray(m.status) ? m.status : [m.status]);
+  const assignee = m.assignee ? re(m.assignee, `kind ${kind} match.assignee`) : null;
+  const title = m.title ? re(m.title, `kind ${kind} match.title`) : null;
+  const label = m.label ? re(m.label, `kind ${kind} match.label`) : null;
+  const key = m.key ? re(m.key, `kind ${kind} match.key`) : null;
+  return (s) =>
+    (m.message === undefined || s.message === m.message)
+    && (!statuses || statuses.has(s.status))
+    && (!assignee || (s.assigneeName !== null && assignee.test(s.assigneeName)))
+    && (!title || title.test(s.title))
+    && (!label || s.labels.some((l) => label.test(l)))
+    && (m.user === undefined || s.assignedToUser === m.user)
+    && (m.origin === undefined || s.origin === m.origin)
+    && (!key || (s.key !== null && key.test(s.key)));
+}
+
+const word = (v: unknown, fallback: string) => (typeof v === 'string' && /^[a-z][a-z0-9_-]{0,30}$/.test(v) ? v : fallback);
 function compileKind(k: KindRuleFile, messages: boolean): KindRule {
   if (!k || typeof k.key !== 'string' || !/^[a-z][a-z0-9-]*$/.test(k.key)) throw new Error('profile: every kind needs a lowercase `key`');
   if (k.key === 'all' || k.key === 'stalled') throw new Error(`profile: kind key "${k.key}" is reserved`);
   const flow = k.flow ?? 'task';
   if (!FLOWS.has(flow)) throw new Error(`profile: kind ${k.key} has unknown flow "${String(k.flow)}" (reply, task, calendar)`);
   if (flow === 'reply' && !messages) throw new Error(`profile: kind ${k.key} uses the reply flow, which needs "messages": true`);
-  const m = k.match ?? {};
-  const statuses = m.status === undefined ? null : new Set(Array.isArray(m.status) ? m.status : [m.status]);
-  const assignee = m.assignee ? re(m.assignee, `kind ${k.key} match.assignee`) : null;
-  const title = m.title ? re(m.title, `kind ${k.key} match.title`) : null;
-  const label = m.label ? re(m.label, `kind ${k.key} match.label`) : null;
+  const tests = (Array.isArray(k.match) ? k.match : [k.match ?? {}]).map((m) => compileMatch(m, k.key));
   return {
     key: k.key,
     label: k.label ?? k.key[0].toUpperCase() + k.key.slice(1),
     flow,
     icon: k.icon && ICONS.has(k.icon) ? k.icon : FLOW_DEFAULT[flow].icon,
     tone: k.tone && COLOR_RE.test(k.tone) ? k.tone : FLOW_DEFAULT[flow].tone,
-    test: (s) =>
-      (m.message === undefined || s.message === m.message)
-      && (!statuses || statuses.has(s.status))
-      && (!assignee || (s.assigneeName !== null && assignee.test(s.assigneeName)))
-      && (!title || title.test(s.title))
-      && (!label || s.labels.some((l) => label.test(l)))
-      && (m.user === undefined || s.assignedToUser === m.user)
-      && (m.origin === undefined || s.origin === m.origin),
+    states: { open: word(k.states?.open, 'open'), closed: word(k.states?.closed, 'dismissed') },
+    test: (s) => tests.some((t) => t(s)),
   };
 }
 
@@ -200,9 +222,11 @@ export function buildProfile(file: ProfileFile, dir: string | null): Profile {
     messages,
     briefsTitle: file.briefsTitle?.trim() || null,
     ignoreTitles: (file.ignoreTitles ?? []).map((s) => re(s, 'ignoreTitles')),
+    hideText: (file.hideText ?? []).map((s) => { const r = re(s, 'hideText'); return new RegExp(r.source, 'gim'); }),
     ignoreDocumentKeys: file.ignoreDocumentKeys ?? [],
     ignoreDocumentPrefixes: file.ignoreDocumentPrefixes ?? [],
     kinds,
+    calendars: (file.calendars ?? []).map((c) => String(c).trim()).filter(Boolean),
     rigs,
     lookOf(a) {
       const keys = keysOf(a);
@@ -216,6 +240,7 @@ export function buildProfile(file: ProfileFile, dir: string | null): Profile {
         rig,
         image: rig ? null : image,
         order: typeof rule?.order === 'number' ? rule.order : null,
+        ...(typeof rule?.verb === 'string' && rule.verb.trim() ? { verb: rule.verb.trim().slice(0, 40) } : {}),
       };
     },
     isChief(a) {

@@ -1,5 +1,5 @@
 import type {
-  AgentAppearance, AgentNode, Artifact, Card, Conversation, LiveEvent, LiveParty,
+  AgentAppearance, AgentNode, Artifact, Card, Conversation, Helper, LiveEvent, LiveParty,
   Actor, AgentInfo, AgentRun, Attachment, Brief, BriefSections, Comment, Transcript, TranscriptStep, Interaction, MessageChannel, MessageMeta, Priority, Question, ReplyDraft, Sections, Task, TaskDocument, TaskStatus,
 } from '../shared/types.js';
 import { isHousekeepingKey, type RawRecord } from './paperclip.js';
@@ -48,6 +48,8 @@ export interface ShapeRules {
   briefsTitle: string | null;
   ignoreTitles: RegExp[];
   kinds: KindRule[];
+  /** Text in a ticket's description that is for agents or code, not a person: each match is left out of `summary`. */
+  hideText?: RegExp[];
 }
 let rules: ShapeRules = { messages: false, briefsTitle: null, ignoreTitles: [], kinds: GENERIC_PROFILE().kinds };
 export function configureShape(next: ShapeRules): void { rules = next; }
@@ -66,6 +68,40 @@ export function actorOf(agentId: unknown, userId: unknown, names: AgentNames): A
 export const isRoutine = (title: string): boolean => rules.ignoreTitles.some((re) => re.test(title.trim()));
 export const isRoutineIssue = (raw: RawRecord): boolean => raw.originKind === 'routine_execution' || isRoutine(String(raw.title ?? ''));
 /** Label names off an issue, whichever way the transport spells them. */
+// ------------------------------------------------------------ actions ----
+// A ticket says what it asks of its reader with key-value labels:
+// `action.<name>` set to a state word. Any name is an action; nothing here
+// knows the list. A handful of state words mean the action is over, and
+// every other value means it is still open.
+
+export const ACTION_PREFIX = 'action.';
+const CLOSED_STATES = new Set(['accepted', 'declined', 'sent', 'retired', 'done', 'dismissed', 'closed', 'cancelled']);
+export const actionOpen = (state: string): boolean => !CLOSED_STATES.has(state.trim().toLowerCase());
+export function actionsOf(raw: RawRecord): Record<string, string> {
+  const kv = raw.kvLabels ?? raw.kv_labels, out: Record<string, string> = {};
+  if (!kv || typeof kv !== 'object' || Array.isArray(kv)) return out;
+  for (const [k, v] of Object.entries(kv as RawRecord)) {
+    const name = k.toLowerCase().startsWith(ACTION_PREFIX) ? k.slice(ACTION_PREFIX.length).trim().toLowerCase() : '';
+    if (name && typeof v === 'string' && v.trim()) out[name] = v.trim().toLowerCase();
+  }
+  return out;
+}
+/** The key of the profile's reply kind, which is also the name of the reply action. */
+const replyKey = (): string | null => rules.kinds.find((k) => k.flow === 'reply')?.key ?? null;
+/** The labels to write when a reply goes out from a ticket that declares a
+ *  reply action still open; null when it declares none. */
+export function sentLabels(raw: RawRecord): Record<string, string> | null {
+  const key = replyKey(), state = key ? actionsOf(raw)[key] : undefined;
+  return key && state && actionOpen(state) ? { [`${ACTION_PREFIX}${key}`]: 'sent' } : null;
+}
+/** Action names on these tickets that are not kinds of the profile, in the
+ *  order first seen: each becomes a kind of its own on the board. */
+export function extraActions(tasks: Task[]): string[] {
+  const known = new Set(rules.kinds.map((k) => k.key)), out: string[] = [];
+  for (const t of tasks) for (const name of Object.keys(t.actions)) if (!known.has(name) && !out.includes(name)) out.push(name);
+  return out;
+}
+
 export const labelsOf = (raw: RawRecord): string[] =>
   (Array.isArray(raw.labels) ? raw.labels : []).map((l) => (typeof l === 'string' ? l : str((l as RawRecord)?.name))).filter((l): l is string => Boolean(l));
 
@@ -166,10 +202,12 @@ export function normalizeIssue(raw: RawRecord, names: AgentNames, now: Date): Ta
     projectId: str(raw.projectId),
     parentId: str(raw.parentId),
     description,
+    summary: humanText(description),
     sections,
     deadline: parseDeadline(sections.deadline, now),
     routine: isRoutineIssue(raw),
     labels: labelsOf(raw),
+    actions: actionsOf(raw),
     origin: str(raw.originKind),
     message: messageMetaOf(description),
     dedupeKey: dedupeKeyOf(description),
@@ -324,7 +362,8 @@ export const sortChronological = <T extends { createdAt: string }>(xs: T[]): T[]
 // The message-ticket lines (a profile with `messages`): **Channel:** / **Attention:** /
 // **Thread:** / **Contact:** / **Link:**, bold or bare, anywhere in the
 // description. A ticket is a message ticket iff it has Channel and Thread.
-const META_RE = /^\s*(?:\*\*|__)?\s*(channel|attention|thread|contact|link)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
+// The lines may be written bare or as a markdown list (`- **Channel:** chat`): agents do both.
+const META_RE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(channel|attention|thread|contact|link)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
 const CHANNELS = new Set<MessageChannel>(['imessage', 'whatsapp', 'gmail']);
 const NONE_RE = /^(none|n\/a|—|-)?$/i;
 // Values may come wrapped in backticks or as a markdown link.
@@ -361,7 +400,7 @@ export const duplicateComment = (keep: string) => `Duplicate of ${keep}: same it
 // the Source prose of tickets
 // filed before the contract. Keys compare case-insensitively.
 
-const KEY_LINE_RE = /^\s*(?:\*\*|__)?\s*(key|attention)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
+const KEY_LINE_RE = /^\s*(?:[-*+]\s+)?(?:\*\*|__)?\s*(key|attention)\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$/i;
 const ATTENTION_PROSE_RE = /attention (?:item|mark) `?([a-z]+\|[^\s`|,]+\|[a-z_]+)`?/i;
 
 export function dedupeKeyOf(description: string): string | null {
@@ -388,6 +427,11 @@ export function normalizeDraft(raw: RawRecord | null): ReplyDraft | null {
 const NO_REPLY_RE = /^\s*\[\s*no reply to send\b/i;
 
 /** Markdown blockquote of the exact text sent, for the record comment. */
+/** Whether sending on this ticket is the whole of it. A reply card is done
+ *  once the reply is out; any other kind of card that carries a thread (a
+ *  plan someone raised in a chat) still has its own action to take. */
+export const closesOnSend = (t: Task) => cardKindOf(t).flow === 'reply';
+
 export function sentComment(text: string, kind: 'draft' | 'own', revision?: number): string {
   const how = kind === 'draft' ? `draft rev ${revision}` : 'own reply';
   return `Sent via crainframe (${how}):\n\n${text.split(/\r?\n/).map((l) => `> ${l}`).join('\n')}`;
@@ -550,6 +594,46 @@ export function parseBrief(text: string): BriefSections {
  *  `@<Agent name>, @<Other>: <text>` (ADDRESS_RE, shared/types.ts). */
 export const addressComment = (agentNames: string[], text: string) => `${agentNames.map((n) => `@${n}`).join(', ')}: ${text}`;
 
+/** Bringing another agent in. Paperclip runs only a ticket's owner on that
+ *  ticket: a wake for anyone else is cancelled before it starts. So an agent
+ *  tagged on a ticket it does not own gets a ticket of its own that carries
+ *  the words and points back, and the original says where the ask went. */
+export function askTicket(from: { identifier: string; title: string }, text: string): { title: string; description: string } {
+  const quoted = text.trim().split('\n').map((l) => `> ${l}`).join('\n');
+  return {
+    title: chatTitle(`On ${from.identifier}: ${text.replace(/^(@[^:\n]{1,80}:\s*)/, '')}`),
+    description: [
+      `You were tagged on ${from.identifier} (“${from.title}”):`,
+      quoted,
+      `Read ${from.identifier} for the context, then answer in a comment on this ticket.`,
+    ].join('\n\n'),
+  };
+}
+/** The agents brought in on a ticket: tickets filed under it for an agent
+ *  other than its own, open or finished. One that answered stays: the chat
+ *  shows it at the moment it did. `keepMs` bounds how far back that goes. */
+export const HELPER_KEEP_MS = Infinity;
+export function helpersOf(issue: RawRecord, all: RawRecord[], names: AgentNames, now: Date, keepMs = HELPER_KEEP_MS): Helper[] {
+  const id = str(issue.id), owner = str(issue.assigneeAgentId);
+  if (!id) return [];
+  const out: Helper[] = [];
+  const seen = new Set<string>();
+  for (const r of all) {
+    if (str(r.parentId) !== id || seen.has(String(r.id))) continue;
+    seen.add(String(r.id));
+    const t = normalizeIssue(r, names, now);
+    if (t.assignee?.kind !== 'agent' || !t.assignee.id || t.assignee.id === owner || t.routine) continue;
+    const closed = t.status === 'done' || t.status === 'cancelled';
+    const ended = t.completedAt ?? t.updatedAt;
+    if (closed && (t.status === 'cancelled' || now.getTime() - Date.parse(ended) > keepMs)) continue;
+    out.push({ id: t.id, identifier: t.identifier, agent: t.assignee, status: t.status, working: t.working, createdAt: t.createdAt, completedAt: closed ? ended : null });
+  }
+  return out.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+}
+
+export const askedNote = (asked: { name: string; identifier: string }[]) =>
+  `_${asked.map((a) => `${a.name} was asked in ${a.identifier}`).join('; ')}._`;
+
 // --------------------------------------------------------- crainframe ----
 // The board: the org chart, the cards that wait on a person, and each ticket
 // as a conversation. All of it derived from the same issue and agent
@@ -596,7 +680,7 @@ export function agentNodes(raw: RawRecord[], lookOf: LookOf = GENERIC_PROFILE().
  *  rule it meets, else the last one (the catch-all). */
 export function cardKindOf(t: Task): KindRule {
   const subject = {
-    message: t.message !== null, status: t.status, title: t.title, labels: t.labels, origin: t.origin,
+    message: t.message !== null, status: t.status, title: t.title, labels: t.labels, origin: t.origin, key: t.dedupeKey,
     assigneeName: t.assignee?.kind === 'agent' ? t.assignee.name : null, assignedToUser: t.assignee?.kind === 'user',
   };
   return rules.kinds.find((k) => k.test(subject)) ?? rules.kinds[rules.kinds.length - 1];
@@ -605,14 +689,37 @@ export function cardKindOf(t: Task): KindRule {
 const plain = (md: string) => md.replace(/```[\s\S]*?```/g, ' ').replace(/[*_`>#]/g, '').replace(/\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
 const cut = (s: string, n: number) => (s.length <= n ? s : `${s.slice(0, s.lastIndexOf(' ', n) > n * 0.6 ? s.lastIndexOf(' ', n) : n)}…`);
 
+/** A ticket's description as a person reads it. Filing code and agents put
+ *  lines in a description for each other: a `Key:` line, and whatever sits
+ *  under a "For agents" heading. Those go, and so does
+ *  anything the profile's `hideText` matches. */
+export function humanText(description: string): string {
+  let s = description.replace(/\r\n/g, '\n');
+  const marker = /^(?:#{1,6}\s*for agents\b.*|for agents:?)\s*$/im.exec(s);
+  if (marker) s = s.slice(0, marker.index);
+  s = s.replace(/^key:[ \t].*$/gim, '');
+  for (const re of rules.hideText ?? []) s = s.replace(new RegExp(re.source, re.flags.includes('g') ? re.flags : `${re.flags}g`), '');
+  return s.replace(/[ \t]+$/gm, '').replace(/\n{3,}/g, '\n\n').trim();
+}
+
+/** What the newest card still waiting on a ticket asks, as one line; null when none is waiting or it does not say. */
+export function pendingAsk(interactions: RawRecord[]): string | null {
+  const waiting = interactions.filter((r) => r.status === 'pending').sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')))[0];
+  if (!waiting) return null;
+  const p = (waiting.payload ?? {}) as RawRecord;
+  const first = Array.isArray(p.questions) ? (p.questions[0] as RawRecord | undefined) : undefined;
+  const said = str(p.prompt) ?? str(waiting.title) ?? str(first?.prompt) ?? str(first?.question) ?? str(waiting.summary);
+  return said ? cut(plain(said), 150) : null;
+}
+
 /** A line or two about a ticket, from the parts of its description that say the most. */
 export function previewOf(t: Task, max = 150): string {
-  if (t.message) {
+  if (t.message && cardKindOf(t).flow === 'reply') {
     const who = t.message.contact ? `${t.message.contact} · ` : '';
     return `${who}${CHANNEL_LABEL[t.message.channel]}`;
   }
   const s = t.sections;
-  return cut(plain(s.proposedAction || s.whatChanged || s.whyItMatters || s.rest || t.description), max);
+  return cut(plain(s.proposedAction || s.whatChanged || s.whyItMatters || t.summary || t.description), max);
 }
 
 const CHANNEL_LABEL: Record<MessageChannel, string> = { imessage: 'iMessage', whatsapp: 'WhatsApp', gmail: 'Gmail' };
@@ -637,14 +744,65 @@ export function cardsOf(tasks: Task[]): Card[] {
     }
     const kind = cardKindOf(t);
     const card: Card = {
-      id: t.id, identifier: t.identifier, kind: kind.key, flow: kind.flow, title: t.title, sub: previewOf(t), agent: t.assignee, status: t.status,
+      id: t.id, identifier: t.identifier, kind: kind.key, kinds: [kind.key], flow: kind.flow, title: t.title, sub: previewOf(t), agent: t.assignee, status: t.status,
       stalled: t.status === 'blocked' && t.message === null, deadline: t.deadline, createdAt: t.createdAt, lastActivityAt: t.lastActivityAt,
-      channel: t.message?.channel ?? null, contact: t.message?.contact ?? null, duplicates: [],
+      channel: t.message?.channel ?? null, contact: t.message?.contact ?? null, replyId: null, duplicates: [],
     };
     if (t.dedupeKey) byKey.set(t.dedupeKey, card);
     out.push(card);
   }
-  return out;
+  // A card changes with its ticket. A reply ticket filed under a card that
+  // has no thread of its own becomes that card's reply: the card gains the
+  // thread, and the reply ticket is not a second card. The newest one wins.
+  const cards = new Map(out.map((c) => [c.id, c]));
+  const gone = new Set<string>();
+  for (const t of newestFirst) {
+    const parent = t.message && t.parentId ? cards.get(t.parentId) : undefined;
+    if (!t.message || !parent || !cards.has(t.id) || parent.channel !== null || gone.has(parent.id)) continue;
+    parent.channel = t.message.channel;
+    parent.contact = t.message.contact;
+    parent.replyId = t.id;
+    gone.add(t.id);
+  }
+  // What the labels declare wins over what was read from the ticket: an open
+  // action is a kind the card is, a closed one is a kind it is no longer. An
+  // open action on a ticket filed under a card is the card's too, and that
+  // ticket is not a second card.
+  const reply = replyKey(), byId = new Map(tasks.map((t) => [t.id, t]));
+  for (const t of open) {
+    const parent = t.parentId ? cards.get(t.parentId) : undefined;
+    if (!parent || gone.has(parent.id)) continue;
+    const mine = Object.entries(t.actions).filter(([, state]) => actionOpen(state));
+    if (!mine.length) continue;
+    const own = byId.get(parent.id)?.actions ?? {};
+    for (const [name] of mine) if (!(name in own) && !parent.kinds.includes(name)) parent.kinds.push(name);
+    if (reply && t.message && t.actions[reply] && actionOpen(t.actions[reply]) && parent.flow !== 'reply' && !parent.replyId) {
+      parent.channel = t.message.channel;
+      parent.contact = t.message.contact;
+      parent.replyId = t.id;
+    }
+    gone.add(t.id);
+  }
+  for (const c of out) {
+    if (gone.has(c.id)) continue;
+    if (reply && c.channel && c.flow !== 'reply' && !c.kinds.includes(reply)) c.kinds.push(reply);
+    const own = Object.entries(byId.get(c.id)?.actions ?? {});
+    const on = own.filter(([, state]) => actionOpen(state)).map(([name]) => name);
+    const off = own.filter(([, state]) => !actionOpen(state)).map(([name]) => name);
+    // A ticket that declares an open action is what it declares, not what it was read as.
+    if (on.length) c.kinds = [...on, ...c.kinds.filter((k) => k !== c.kind && !on.includes(k))];
+    c.kinds = c.kinds.filter((k) => !off.includes(k));
+    if (!c.kinds.length) c.kinds = [c.kind];
+    if (!c.kinds.includes(c.kind)) {
+      c.kind = c.kinds[0];
+      c.flow = rules.kinds.find((k) => k.key === c.kind)?.flow ?? 'task';
+    }
+    // The main kind, then the profile's kinds in its order, then the rest as found.
+    const rank = (k: string) => { const i = rules.kinds.findIndex((r) => r.key === k); return i < 0 ? rules.kinds.length : i; };
+    c.kinds = [c.kind, ...c.kinds.filter((k) => k !== c.kind).sort((a, b) => rank(a) - rank(b))];
+    if (reply && off.includes(reply) && c.flow !== 'reply') { c.channel = null; c.contact = null; c.replyId = null; }
+  }
+  return out.filter((c) => !gone.has(c.id));
 }
 
 export function conversationsOf(tasks: Task[]): Conversation[] {
@@ -672,15 +830,23 @@ export const renderPins = (pins: string[]) =>
   `Pinned conversations in crainframe (ticket ids). Edited from crainframe.\n\n\`\`\`json\n${JSON.stringify({ pins }, null, 2)}\n\`\`\`\n`;
 
 export function normalizeArtifact(raw: RawRecord, names: AgentNames): Artifact | null {
-  const key = str(raw.key);
   const issueId = str(raw.issueId);
-  if (!key || !issueId || isHousekeepingKey(key)) return null;
   const issueTitle = str(raw.issueTitle) ?? '';
-  if (raw.originKind === 'routine_execution' || isRoutine(issueTitle) || isPlumbing(issueTitle)) return null;
+  if (!issueId || raw.originKind === 'routine_execution' || isRoutine(issueTitle) || isPlumbing(issueTitle)) return null;
+  // A file an agent attached: it has a name and no document key.
+  if (str(raw.originalFilename) && !str(raw.key)) {
+    const file = normalizeAttachment(raw), maker = str(raw.createdByAgentId);
+    return {
+      issueId, identifier: str(raw.identifier) ?? issueId.slice(0, 8), issueTitle, key: `file:${file.id}`,
+      title: file.name, by: maker ? actorOf(maker, null, names) : null, updatedAt: str(raw.createdAt), file,
+    };
+  }
+  const key = str(raw.key);
+  if (!key || isHousekeepingKey(key)) return null;
   const author = str(raw.updatedByAgentId) ?? str(raw.createdByAgentId) ?? str(raw.assigneeAgentId);
   return {
     issueId, identifier: str(raw.identifier) ?? issueId.slice(0, 8), issueTitle, key,
-    title: str(raw.title) ?? key, by: author ? actorOf(author, null, names) : null, updatedAt: str(raw.updatedAt),
+    title: str(raw.title) ?? key, by: author ? actorOf(author, null, names) : null, updatedAt: str(raw.updatedAt), file: null,
   };
 }
 

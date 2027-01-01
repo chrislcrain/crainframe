@@ -1,12 +1,15 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AgentNode, Artifact, Board, Card, KindDef, LiveEvent } from '../../shared/types';
 import * as api from './api';
-import { ago, cardWhen, clock, endsOf, layoutChart, routePath } from './logic';
+import { ago, cardWhen, clock, endsOf, friendlyDates, layoutChart, routePath, fileKind, searchArtifacts } from './logic';
 import { Chip, Icon, Robot } from './ui';
 
-const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b' };
+const FALLBACK_KIND: KindDef = { key: 'task', label: 'To do', flow: 'task', icon: 'needs', tone: '#f0a93b', states: null };
 /** A card's kind, as this instance defines it. */
 export const kindOf = (board: Pick<Board, 'kinds'>, c: Card): KindDef => board.kinds.find((k) => k.key === c.kind) ?? FALLBACK_KIND;
+/** A card's kinds as they read: "Calendar", or "Calendar + Reply". */
+export const kindLabel = (board: Pick<Board, 'kinds'>, c: Card): string =>
+  (c.kinds?.length ? c.kinds : [c.kind]).map((key) => board.kinds.find((k) => k.key === key)?.label ?? key).join(' + ');
 
 /** What an agent's line under its name says: what it is doing in the event
  *  on screen, that a run is going, or its Paperclip status. */
@@ -29,9 +32,22 @@ export function OrgChart({ agents, chiefId, current, running, onOpen }: {
   const ends = current ? endsOf(current, root) : { from: null, to: null };
   const route = ends.from && ends.to ? routePath(chart, ends.from, ends.to) : null;
   const byId = new Map(agents.map((a) => [a.id, a]));
+  // A wide roster is drawn smaller to fit the pane, down to a size that still
+  // reads; past that it scrolls.
+  const pane = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState(0);
+  useEffect(() => {
+    const el = pane.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setRoom(el.clientWidth));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const fit = room ? Math.max(0.62, Math.min(1, room / chart.width)) : 1;
   return (
-    <div style={{ overflowX: 'auto', padding: '10px 0' }}>
-      <div class="chart" style={{ width: chart.width, height: chart.height }}>
+    <div ref={pane} style={{ overflowX: 'auto', padding: '10px 0' }}>
+      <div style={{ width: chart.width * fit, height: chart.height * fit, margin: '0 auto' }}>
+      <div class="chart" style={{ width: chart.width, height: chart.height, margin: 0, transform: fit < 1 ? `scale(${fit})` : undefined, transformOrigin: '0 0' }}>
         <svg width={chart.width} height={chart.height} aria-hidden="true">
           <path class="lines" d={chart.lines} />
           {route && <path key={`g${current!.id}`} class="route glow" d={route} pathLength={1} />}
@@ -53,6 +69,7 @@ export function OrgChart({ agents, chiefId, current, running, onOpen }: {
             </button>
           );
         })}
+      </div>
       </div>
     </div>
   );
@@ -95,9 +112,11 @@ export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => vo
   }, [cards]);
   const mine = agent && asking.some(([id]) => id === agent) ? cards.filter((c) => c.agent?.id === agent) : cards;
   const waiting = mine.filter((c) => !c.stalled), stalled = mine.filter((c) => c.stalled);
-  const count = (k: string) => waiting.filter((c) => c.kind === k).length;
+  // A card of two kinds is found under either.
+  const isOf = (c: Card, k: string) => c.kind === k || c.kinds.includes(k);
+  const count = (k: string) => waiting.filter((c) => isOf(c, k)).length;
   const active = filter === 'all' || filter === 'stalled' || kinds.some((k) => k.key === filter) ? filter : 'all';
-  const shown = active === 'all' ? waiting : active === 'stalled' ? stalled : waiting.filter((c) => c.kind === active);
+  const shown = active === 'all' ? waiting : active === 'stalled' ? stalled : waiting.filter((c) => isOf(c, active));
   const chip = (f: string, label: string, n: number, icon?: KindDef['icon'], tone?: string) => (
     <button class="chip" key={f} aria-pressed={active === f} onClick={() => setFilter(f)}>
       {icon && <Icon name={icon} style={{ color: tone }} />}{label} <span>{n}</span>
@@ -126,12 +145,12 @@ export function Cards({ board, onOpen }: { board: Board; onOpen: (c: Card) => vo
             <button class="card" key={c.id} onClick={() => onOpen(c)}>
               <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
                 <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: k.tone, fontWeight: 600, letterSpacing: '.08em', textTransform: 'uppercase' }}>
-                  <Icon name={k.icon} />{c.stalled ? 'Stalled' : k.label}
+                  <Icon name={k.icon} />{c.stalled ? 'Stalled' : kindLabel(board, c)}
                 </span>
                 <span style={{ color: '#929aaa' }}>{cardWhen(c)}</span>
               </span>
               <span style={{ fontSize: 15, fontWeight: 550, lineHeight: 1.35, letterSpacing: '-.01em' }}>{c.title}</span>
-              <span style={{ fontSize: 12.5, lineHeight: 1.5, color: '#b3b9c6' }}>{c.sub}</span>
+              <span style={{ fontSize: 12.5, lineHeight: 1.5, color: '#b3b9c6' }}>{friendlyDates(c.sub)}</span>
               <span style={{ display: 'flex', alignItems: 'center', gap: 7, marginTop: 'auto', paddingTop: 6, fontSize: 11.5, color: '#929aaa' }}>
                 <Chip agent={c.agent} />{c.agent?.name ?? 'Unassigned'} · {c.identifier}{c.duplicates.length ? ` · +${c.duplicates.length} filed twice` : ''}
               </span>
@@ -152,21 +171,23 @@ function ArtifactRow({ a, canDelete, onOpen, onDeleted }: { a: Artifact; canDele
   const [error, setError] = useState<string | null>(null);
   const del = () => {
     setBusy(true);
-    api.deleteArtifact(a.issueId, a.key).then(onDeleted, (e: Error) => { setError(e.message); setBusy(false); });
+    api.deleteArtifact(a).then(onDeleted, (e: Error) => { setError(e.message); setBusy(false); });
   };
   return (
     <div class="art">
       <button class="row" onClick={() => onOpen(a)} style={{ alignItems: 'flex-start' }}>
-        <span class="av" style={{ width: 32, height: 32, borderRadius: 10, background: '#ffffff0f', color: '#b3b9c6' }}><Icon name="doc" /></span>
+        {a.file && a.file.contentType.startsWith('image/') && !/svg/.test(a.file.contentType)
+          ? <img class="av" src={a.file.url} alt="" loading="lazy" style={{ width: 32, height: 32, borderRadius: 10, objectFit: 'cover', background: '#ffffff0f' }} />
+          : <span class="av" style={{ width: 32, height: 32, borderRadius: 10, background: '#ffffff0f', color: '#b3b9c6' }}><Icon name={a.file ? 'clip' : 'doc'} /></span>}
         <span style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 2 }}>
-          <span style={{ fontSize: 13.5, fontWeight: 550, lineHeight: 1.35 }}>{a.title}</span>
-          <span style={{ fontSize: 11.5, color: '#929aaa' }}>{a.by?.name ?? 'Paperclip'} · {a.identifier} · {ago(a.updatedAt)}</span>
+          <span style={{ fontSize: 13.5, fontWeight: 550, lineHeight: 1.35, overflowWrap: 'anywhere' }}>{a.title}</span>
+          <span style={{ fontSize: 11.5, color: '#929aaa' }}>{a.file ? `${fileKind(a.file.contentType, a.file.name)} · ` : ''}{a.by?.name ?? 'Paperclip'} · {a.identifier} · {ago(a.updatedAt)}</span>
         </span>
       </button>
       {canDelete && !asking && <button class="del" aria-label={`Delete ${a.title}`} title="Delete" onClick={() => setAsking(true)}><Icon name="trash" /></button>}
       {asking && (
         <p class="ask" role="alert">
-          <span>{error ? `Could not delete: ${error}` : 'Delete this document from Paperclip for good?'}</span>
+          <span>{error ? `Could not delete: ${error}` : `Delete this ${a.file ? 'file' : 'document'} from Paperclip for good?`}</span>
           <button class="sec danger" disabled={busy} onClick={del}>{busy ? 'Deleting…' : 'Delete'}</button>
           <button class="sec" disabled={busy} onClick={() => { setAsking(false); setError(null); }}>Keep</button>
         </p>
@@ -177,14 +198,23 @@ function ArtifactRow({ a, canDelete, onOpen, onDeleted }: { a: Artifact; canDele
 
 /** What the agents wrote, newest first. */
 export function Artifacts({ artifacts, error, canDelete, onOpen, onChanged }: { artifacts: Artifact[] | null; error: string | null; canDelete: boolean; onOpen: (a: Artifact) => void; onChanged: () => void }) {
+  const [q, setQ] = useState('');
+  const shown = artifacts ? searchArtifacts(artifacts, q) : null;
   return (
     <aside id="artifacts" class="pane" aria-label="Artifacts" style={{ flex: '1 1 280px', minWidth: 0, boxSizing: 'border-box' }}>
       <h2 class="ct" style={{ marginBottom: 12 }}>Artifacts</h2>
+      {artifacts !== null && artifacts.length > 0 && (
+        <label style={{ position: 'relative', display: 'block', marginBottom: 10 }}>
+          <span style={{ position: 'absolute', left: 12, top: 13, color: '#929aaa' }}><Icon name="search" /></span>
+          <input class="fld" type="search" aria-label="Search artifacts" value={q} onInput={(e) => setQ(e.currentTarget.value)} placeholder="Search artifacts" style={{ paddingLeft: 36 }} />
+        </label>
+      )}
       {error && <p class="muted">Could not read the artifacts: {error}</p>}
       {!error && artifacts === null && <p class="skel">Reading what the agents wrote…</p>}
-      {artifacts?.length === 0 && <p class="muted">No agent has written a document yet. Ask one for an artifact from its conversations.</p>}
+      {artifacts?.length === 0 && <p class="muted">No agent has made anything yet. Ask one for an artifact from its conversations.</p>}
+      {artifacts !== null && artifacts.length > 0 && shown?.length === 0 && <p class="muted">Nothing matches “{q.trim()}”.</p>}
       <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        {artifacts?.map((a) => <ArtifactRow key={`${a.issueId}:${a.key}`} a={a} canDelete={canDelete} onOpen={onOpen} onDeleted={onChanged} />)}
+        {shown?.map((a) => <ArtifactRow key={`${a.issueId}:${a.key}`} a={a} canDelete={canDelete} onOpen={onOpen} onDeleted={onChanged} />)}
       </div>
     </aside>
   );
@@ -197,7 +227,7 @@ export function Floor({ board, artifacts, artifactsError, feed, current, running
   return (
     <main>
       <header style={{ margin: '0 4px 26px' }}>
-        <h1 style={{ margin: 0, lineHeight: 1.18 }}><img src="/logo-word.png" alt="Crainframe" style={{ display: 'block', height: 46, maxWidth: '100%', objectFit: 'contain', objectPosition: 'left', mixBlendMode: 'screen' }} /></h1>
+        <h1 style={{ margin: 0, lineHeight: 1.18 }}><img src="/wordmark.png" alt="Crainframe" style={{ display: 'block', height: 46, maxWidth: '100%', objectFit: 'contain', objectPosition: 'left' }} /></h1>
       </header>
       {board.readOnly && <p class="banner">Read-only run: you can look at everything, and every write is refused.</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>

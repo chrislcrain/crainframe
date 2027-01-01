@@ -12,12 +12,15 @@ import { createLive } from './live.js';
 import { createSettings } from './settings.js';
 import { createMessages, MessageError } from './messages.js';
 import { annotate, degraded, errorText, getLogger, httpObservability, metrics, setupObservability, type ObservedEnv } from './observability.js';
-import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipError, safeName, type UploadFile } from './paperclip.js';
+import { configureHousekeeping, createTransport, isHousekeepingKey, PaperclipError, safeName, type RawRecord, type UploadFile } from './paperclip.js';
 import { createRelay, RelayError } from './relay.js';
 import {
   agentInfos, agentNames, agentNodes, cardsOf, chatTitle, conversationsOf, DRAFT_KEY, duplicateComment, isPlumbing, inlineSafe, normalizeArtifact, normalizeAttachment, normalizeComment, normalizeDocument, normalizeInteraction, normalizeIssue, sortChronological,
-  addressComment, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
+  addressComment, askTicket, askedNote, helpersOf, pendingAsk, resolveLinks, briefKey, configureShape, isLiveRun, normalizeBrief, normalizeRun, parseTranscript,
+  extraActions,
+  ACTION_PREFIX,
 } from './shape.js';
+import { mentionedAgents } from '../shared/mentions.js';
 
 /**
  * crainframe server: a thin backend for the page. Reads fan out to Paperclip
@@ -44,6 +47,8 @@ const ARTIFACT_ASK = 'Please write this up as a document on this ticket (an issu
 // too-big file fails before it crosses the wire twice.
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const MAX_FILES = 20;
+/** Cards whose waiting question is read for the board, and how old that read may be. */
+const MAX_CARD_ASKS = 30, CARD_ASK_MAX_AGE_MS = 15_000;
 const MAX_ADDRESSEES = 10;
 const log = getLogger('server');
 const warmLog = getLogger('warmer');
@@ -83,7 +88,7 @@ const PROFILE_TYPES: Record<string, string> = {
 
 export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.profileDir)) {
   // How this instance's tickets are read: set before anything is shaped.
-  configureShape({ messages: profile.messages, briefsTitle: profile.briefsTitle, ignoreTitles: profile.ignoreTitles, kinds: profile.kinds });
+  configureShape({ messages: profile.messages, briefsTitle: profile.briefsTitle, ignoreTitles: profile.ignoreTitles, kinds: profile.kinds, hideText: profile.hideText });
   configureHousekeeping(profile.ignoreDocumentKeys, profile.ignoreDocumentPrefixes);
   const pc = createTransport(cfg);
   const links = { publicUrl: cfg.publicUrl, companySlug: cfg.companySlug };
@@ -96,6 +101,9 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
 
   const agentRows = () => cache.get('agents:raw', () => pc.listAgents());
   const names = () => cache.get('agents', async () => agentNames(await agentRows()));
+  /** The ids of the agents tagged with `@` in something a person typed. */
+  const mentioned = (text: string, agents: Record<string, string>) =>
+    mentionedAgents(text, Object.entries(agents).map(([id, name]) => ({ id, name }))).map((a) => a.id);
   // Closed tickets are only ever shown for the last week, so only that week
   // is read. The cutoff is rounded to the hour; loadList trims to the minute.
   const closedSince = (now = Date.now()) => new Date(Math.floor(now / 3600e3) * 3600e3 - CLOSED_WINDOW_DAYS * 86400e3);
@@ -136,10 +144,22 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     const urlKeys = new Map(rows.map((r) => [String(r.id), typeof r.urlKey === 'string' ? r.urlKey : null]));
     const chief = nodes.find((n) => profile.isChief({ id: n.id, name: n.name, urlKey: urlKeys.get(n.id) ?? null }))
       ?? nodes.find((n) => n.role === 'ceo') ?? nodes.find((n) => !n.reportsTo) ?? nodes[0] ?? null;
+    // A card that waits on an answer says what is being asked, in the agent's own words.
+    const cards = cardsOf(tasks);
+    await Promise.all(cards.slice(0, MAX_CARD_ASKS).filter((c) => c.flow !== 'reply').map(async (c) => {
+      const asks = await cache.get(`detail:${c.id}:interactions`, () => pc.listInteractions(c.id), CARD_ASK_MAX_AGE_MS).catch(() => []);
+      const ask = pendingAsk(asks);
+      if (ask) c.sub = ask;
+    }));
     return {
-      agents: nodes, cards: cardsOf(tasks), conversations: conversationsOf(tasks), pins,
+      agents: nodes, cards, conversations: conversationsOf(tasks), pins,
       fetchedAt: now.toISOString(), publicUrl: cfg.publicUrl, companySlug: cfg.companySlug, companyName: cfg.companyName,
-      kinds: profile.kinds.map(({ key, label, flow, icon, tone }) => ({ key, label, flow, icon, tone })),
+      // The profile's kinds, then one for every action label seen that is none of them.
+      kinds: [
+        ...profile.kinds.map(({ key, label, flow, icon, tone, states }) => ({ key, label, flow, icon, tone, states })),
+        ...extraActions(tasks).map((key) => ({ key, label: key.replace(/[-_.]+/g, ' ').replace(/^./, (ch) => ch.toUpperCase()), flow: 'task' as const, icon: 'needs' as const, tone: '#9aa4b8', states: null })),
+      ],
+      calendars: profile.calendars,
       chiefId: chief?.id ?? null, owner: who,
       rigs: profile.rigs ? { css: '/profile/rigs/rigs.css', defs: profile.rigs } : null,
       canSend: Boolean(relay) && !cfg.relayReadOnly && !cfg.readOnly, readOnly: cfg.readOnly,
@@ -157,16 +177,18 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   // a load between the poller and the warmer.
   async function loadDetail(id: string, now = new Date()): Promise<TaskDetail | null> {
     const agents = await names();
-    const [issue, comments, interactions, documents, files] = await Promise.all([
+    const [issue, comments, interactions, documents, files, open, closed] = await Promise.all([
       cache.get(`issue:${id}`, () => pc.getIssue(id), THREAD_MAX_AGE_MS),
       cache.get(`detail:${id}:comments`, () => pc.listComments(id), THREAD_MAX_AGE_MS),
       cache.get(`detail:${id}:interactions`, () => pc.listInteractions(id), THREAD_MAX_AGE_MS),
       cache.get(`detail:${id}:documents`, () => pc.listDocuments(id)),
       attachmentsOf(id),
+      openIssues(), closedIssues(),
     ]);
     if (!issue) return null;
     return {
       ...normalizeIssue(issue, agents, now),
+      helpers: helpersOf(issue, [...open, ...closed], agents, now),
       comments: sortChronological(comments.map((r) => normalizeComment(r, agents, files, links)).filter((x): x is NonNullable<typeof x> => x !== null)),
       interactions: sortChronological(interactions.map((r) => normalizeInteraction(r, agents))),
       documents: documents.map(normalizeDocument),
@@ -337,11 +359,15 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
 
   app.get('/api/board', async (c) => c.json(await loadBoard()));
 
-  // Documents agents wrote, newest change first.
+  // What agents made, newest change first: documents they wrote and files
+  // they attached. A file list that cannot be read leaves the documents.
   app.get('/api/artifacts', async (c) => {
-    const [agents, rows] = await Promise.all([names(), cache.get('artifacts', () => pc.listRecentDocuments(60))]);
+    const [agents, rows] = await Promise.all([names(), cache.get('artifacts', async () => {
+      const [docs, files] = await Promise.all([pc.listRecentDocuments(60), pc.listRecentFiles(60).catch((e: Error) => { degraded('artifact files', e); return [] as RawRecord[]; })]);
+      return [...docs, ...files];
+    })]);
     const artifacts = rows.map((r) => normalizeArtifact(r, agents)).filter((a): a is Artifact => a !== null)
-      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 40);
+      .sort((a, b) => (b.updatedAt ?? '').localeCompare(a.updatedAt ?? '')).slice(0, 80);
     return c.json({ artifacts });
   });
 
@@ -375,6 +401,16 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   app.get('/api/tasks/:id', async (c) => {
     const body = await loadDetail(c.req.param('id'));
     return body ? c.json(body) : c.json({ error: 'not found' }, 404);
+  });
+
+  // Delete a file an agent attached, for good.
+  app.delete('/api/attachments/:id', async (c) => {
+    const id = c.req.param('id');
+    annotate(c, { action: 'delete_attachment' });
+    if (!UUID.test(id)) return c.json({ error: 'bad id' }, 400);
+    await pc.deleteAttachment(id);
+    cache.invalidate('artifacts');
+    return c.json({ ok: true });
   });
 
   // Delete an artifact: the document leaves its ticket in Paperclip, for
@@ -459,11 +495,28 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     return c.json(await messages.send(c.req.param('id'), body));
   });
 
-  // A comment, optionally addressed to agents (`toAgentIds`): it goes on the
-  // ticket as `@<Agent>, @<Other>: <text>` (so every agent reading the thread
-  // knows whom it is for), and each addressee is woken on this ticket. The
-  // assignee is woken by Paperclip for any comment, so it needs no wake, and
-  // a comment for the assignee alone needs no address.
+  /** Open a ticket for each agent tagged on one it does not own (see
+   *  `askTicket`). Assigning it is what wakes the agent. */
+  const askAll = async (c: Parameters<typeof annotate>[0], ask: string[], from: { identifier: string; title: string; id?: string }, text: string) => {
+    const asked: { agentId: string; name: string; id: string; identifier: string }[] = [];
+    if (!ask.length) return asked;
+    const agents = await names();
+    for (const a of ask) {
+      const out = await pc.createIssue({ ...askTicket(from, text), assigneeAgentId: a, status: 'todo', ...(from.id ? { parentId: from.id } : {}) });
+      asked.push({ agentId: a, name: agents[a] ?? 'agent', id: String(out.id ?? ''), identifier: typeof out.identifier === 'string' ? out.identifier : 'a new ticket' });
+    }
+    annotate(c, { asked: asked.length });
+    cache.invalidate('issues:');
+    return asked;
+  };
+
+  // A comment, optionally for agents other than the assignee. They are named
+  // two ways: `@Agent` typed in the text, or `toAgentIds` from the page (a
+  // revision request knows its author). Each one gets a ticket of its own
+  // with the words (`askAll`), and the comment ends by saying where. Agents
+  // named only by id are put in front as `@<Agent>: <text>`, so every agent
+  // reading the thread knows whom it is for. The assignee is woken by
+  // Paperclip for any comment, so it needs neither.
   app.post('/api/tasks/:id/comments', async (c) => {
     const id = c.req.param('id');
     annotate(c, { action: 'comment', ticket: id });
@@ -472,40 +525,33 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
     const ids = Array.isArray(attachmentIds) ? attachmentIds : [];
     if (ids.length > MAX_FILES || !ids.every((x) => typeof x === 'string' && UUID.test(x))) return c.json({ error: 'bad attachmentIds' }, 400);
     let text = body.trim();
-    let wake: string[] = [];
+    let ask: string[] = [];
+    let to: string[] = [];
+    let from: { identifier: string; title: string; id?: string } = { identifier: id, title: '' };
     if (toAgentIds !== undefined && toAgentIds !== null) {
       if (!Array.isArray(toAgentIds) || toAgentIds.length > MAX_ADDRESSEES || !toAgentIds.every((x) => typeof x === 'string' && UUID.test(x))) {
         return c.json({ error: 'bad toAgentIds' }, 400);
       }
-      const to = [...new Set(toAgentIds as string[])];
-      const [issue, agents] = await Promise.all([pc.getIssue(id), names()]);
-      if (!issue) return c.json({ error: 'not found' }, 404);
-      if (!to.every((a) => agents[a])) return c.json({ error: 'no such agent' }, 400);
-      wake = to.filter((a) => a !== issue.assigneeAgentId);
-      if (wake.length) text = addressComment(to.map((a) => agents[a]), text);
+      to = [...new Set(toAgentIds as string[])];
     }
-    annotate(c, { chars: text.length, attachments: ids.length, addressed: wake.length });
-    const out = await pc.createComment(id, text, ids as string[]);
-    // A comment that is on the ticket but whose addressee was not woken: the
-    // page says so once, and nothing else would.
-    const failed: string[] = [];
-    if (wake.length) {
-      const issueId = String(out.issueId ?? (await pc.getIssue(id))?.id ?? id);
+    if (to.length || text.includes('@')) {
       const agents = await names();
-      for (const a of wake) {
-        let err: string | null = null;
-        await pc.wakeAgent(a, issueId, typeof out.id === 'string' ? out.id : null).catch((e: Error) => { err = e.message; });
-        metrics.agentWakes.inc({ outcome: err ? 'error' : 'ok' });
-        if (err) {
-          failed.push(`${agents[a] ?? 'agent'}: ${err}`);
-          log.warn({ ticket: id, agent_id: a, error: errorText(err) }, 'comment posted but the addressed agent was not woken');
-        }
+      if (!to.every((a) => agents[a])) return c.json({ error: 'no such agent' }, 400);
+      const tagged = mentioned(text, agents);
+      if (to.length || tagged.length) {
+        const issue = await pc.getIssue(id);
+        if (!issue) return c.json({ error: 'not found' }, 404);
+        from = { identifier: String(issue.identifier ?? id), title: String(issue.title ?? ''), id: String(issue.id) };
+        const unnamed = to.filter((a) => !tagged.includes(a));
+        ask = [...new Set([...to, ...tagged])].filter((a) => a !== issue.assigneeAgentId).slice(0, MAX_ADDRESSEES);
+        if (unnamed.some((a) => ask.includes(a))) text = addressComment(unnamed.map((a) => agents[a]), text);
       }
-      annotate(c, { wake: failed.length ? 'failed' : 'ok' });
     }
-    const wakeError = failed.length ? failed.join('; ') : null;
+    annotate(c, { chars: text.length, attachments: ids.length, addressed: ask.length });
+    const asked = await askAll(c, ask, from, text);
+    const out = await pc.createComment(id, asked.length ? `${text}\n\n${askedNote(asked)}` : text, ids as string[]);
     await afterWrite(id);
-    return c.json({ ...out, wakeError });
+    return c.json({ ...out, asked });
   });
 
   // Upload one or more files to a ticket (multipart, field `file`). They sit
@@ -546,6 +592,19 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   });
 
   // Ticked off: the person did the thing in the world. Done, with their note if any.
+  // Say by hand that a card is, or is no longer, one of the profile's kinds:
+  // the ticket's action label is set to that kind's open or closed word.
+  app.post('/api/tasks/:id/actions', async (c) => {
+    const id = c.req.param('id');
+    const { name, on } = (await c.req.json().catch(() => ({}))) as { name?: unknown; on?: unknown };
+    const kind = profile.kinds.find((k) => k.key === name);
+    if (!kind?.states || typeof on !== 'boolean') return c.json({ error: 'name must be one of this instance\'s kinds, and on a boolean' }, 400);
+    annotate(c, { action: 'set_action', ticket: id, kind: kind.key, on });
+    const out = await pc.updateIssue(id, { kvLabels: { [`${ACTION_PREFIX}${kind.key}`]: on ? kind.states.open : kind.states.closed } });
+    await afterWrite(id);
+    return c.json(out);
+  });
+
   app.post('/api/tasks/:id/done', async (c) => {
     const id = c.req.param('id');
     annotate(c, { action: 'done', ticket: id });
@@ -572,7 +631,8 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
   // message is the description, its first line the title. Assigning wakes it.
   // Files ride along as multipart: the issue is created, the files uploaded
   // to it, then one comment binds them (and wakes the agent again, in case
-  // its first run started before they landed).
+  // its first run started before they landed). `@Agent` in the message
+  // brings that agent in as well.
   app.post('/api/chats', async (c) => {
     annotate(c, { action: 'chat_create' });
     const multi = (c.req.header('content-type') ?? '').startsWith('multipart/');
@@ -596,7 +656,13 @@ export function buildApp(cfg = loadConfig(), profile: Profile = loadProfile(cfg.
       for (const f of files) ids.push(String((await pc.uploadAttachment(id, f)).id));
       await pc.createComment(id, `Attached ${files.length === 1 ? 'a file' : `${files.length} files`}: ${files.map((f) => f.name).join(', ')}`, ids);
     }
-    return c.json({ id, identifier: typeof out.identifier === 'string' ? out.identifier : null });
+    // Other agents tagged in the message each get a ticket of their own; the
+    // one this is assigned to is woken by the assignment.
+    const tagged = id && text.includes('@') ? mentioned(text, await names()).filter((a) => a !== agentId).slice(0, MAX_ADDRESSEES) : [];
+    const identifier = typeof out.identifier === 'string' ? out.identifier : null;
+    const asked = await askAll(c, tagged, { identifier: identifier ?? id, title: chatTitle(text), id }, text);
+    if (asked.length) await pc.createComment(id, askedNote(asked), []);
+    return c.json({ id, identifier, asked });
   });
 
   app.post('/api/tasks/:id/interactions/:iid/respond', async (c) => {

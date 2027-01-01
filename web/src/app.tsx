@@ -5,7 +5,7 @@ import { AgentDialog, ArtifactDialog, CardDialog } from './dialogs';
 import { Floor } from './floor';
 import { Home } from './home';
 import { chiefOf, applyBoardLooks } from './logic';
-import { Icon } from './ui';
+import { Icon, MentionBox } from './ui';
 
 const FEED = 6;
 /** Events remembered for "what did this agent last do". */
@@ -94,7 +94,8 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
       const out = await api.startChat(chief.id, text, files);
       type('');
       setFiles([]);
-      setNote({ ok: true, text: `Sent${out.identifier ? ` as ${out.identifier}` : ''}. It is the newest conversation with ${name}.`, id: out.id });
+      const asked = api.askedLine(out);
+      setNote({ ok: true, text: `Delivered${out.identifier ? ` as ${out.identifier}` : ''}. ${asked ?? `Routing to ${name}; open it to watch the reply come in.`}`, id: out.id });
     } catch (e) {
       setNote({ ok: false, text: (e as Error).message });
     } finally {
@@ -107,22 +108,25 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
         <div class="cos-panel" role="group" aria-label={name}>
           <p style={{ margin: '0 4px 12px', fontSize: 13, color: '#b3b9c6' }}><b style={{ color: '#e8eaf0', fontWeight: 600 }}>{name}</b> · say anything</p>
           <div class="say">
-            <textarea
-              aria-label={`Say anything to ${name}`} rows={3} value={text} placeholder={`Say anything to ${name}`}
-              onInput={(e) => type(e.currentTarget.value)}
+            {/* The clip sits on the far side from Send: a touch that lands beside Send must never open the file picker. */}
+            <label class="clip"><input type="file" multiple aria-label="Attach files" onChange={(e) => { const el = e.currentTarget; setFiles([...files, ...Array.from(el.files ?? [])]); el.value = ''; }} /><Icon name="clip" size={20} /></label>
+            <MentionBox
+              agents={board?.agents ?? []} skip={chief?.id}
+              aria-label={`Say anything to ${name}`} rows={3} value={text} placeholder={`Say anything to ${name}. @ tags another agent.`}
+              onInput={type}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
             />
-            <label class="clip"><input type="file" multiple aria-label="Attach files" onChange={(e) => { const el = e.currentTarget; setFiles([...files, ...Array.from(el.files ?? [])]); el.value = ''; }} /><Icon name="clip" size={20} /></label>
-            <button class="arrow" aria-label={`Send to ${name}`} disabled={busy || !chief || board?.readOnly || (!text.trim() && !files.length)} onClick={() => void send()}><Icon name="up" size={20} style={{ strokeWidth: 2.4 }} /></button>
+            <button class="arrow" aria-label={`Send to ${name}`} aria-disabled={busy || !chief || board?.readOnly || (!text.trim() && !files.length)} onClick={() => { if (!board?.readOnly) void send(); }}><Icon name="up" size={20} style={{ strokeWidth: 2.4 }} /></button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 10 }}>
             {files.map((f, i) => <span class="fc" key={`${f.name}${i}`}>{f.name}<button aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></span>)}
+            {busy && <span class="wait" role="status" style={{ margin: 0 }}><span class="dots" aria-hidden="true"><i /><i /><i /></span>Sending to {name}…</span>}
             {note && <span style={{ fontSize: 12, color: note.ok ? '#3fbf7f' : '#ffb4b4' }} role="status">{note.text}{note.id && <> <button class="chip" style={{ minHeight: 28, marginLeft: 6, borderStyle: 'solid' }} onClick={() => onSent(note.id!)}>Open it</button></>}</span>}
             {board?.readOnly && <span class="muted" style={{ fontSize: 12 }}>Read-only run: sending is off.</span>}
           </div>
         </div>
       )}
-      <button class="bub" aria-label={`Talk to ${name}`} aria-expanded={open} onClick={toggle}><img src="/logo-mark.png" alt="" style={{ width: 46, height: 36, objectFit: 'contain' }} /></button>
+      <button class="bub" aria-label={`Talk to ${name}`} aria-expanded={open} onClick={toggle}><img src="/mark.png" alt="" style={{ width: 46, height: 36, objectFit: 'contain' }} /></button>
     </div>
   );
 }
@@ -176,8 +180,8 @@ export function App() {
       <div class={`shell${open ? ' dim' : ''}`} aria-hidden={open ? true : undefined}>
         <nav class="rail" aria-label="Crainframe" style={{ width: side ? 208 : 68 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '0 0 14px 2px' }}>
-            <img src="/logo-mark.png" alt="Crainframe" style={{ width: 40, height: 31, objectFit: 'contain', flex: 'none' }} />
-            {side && <img src="/logo-word.png" alt="" style={{ height: 15, mixBlendMode: 'screen' }} />}
+            <img src="/mark.png" alt="Crainframe" style={{ width: 40, height: 31, objectFit: 'contain', flex: 'none' }} />
+            {side && <img src="/wordmark.png" alt="" style={{ height: 15 }} />}
           </div>
           {nav('/', 'Home', 'home')}
           {nav('/agents', 'Agents', 'org')}
@@ -194,7 +198,7 @@ export function App() {
               : <p class="skel">Reading Paperclip…</p>}
           </main>
         )}
-        {board && home && <Home board={board} artifactCount={artifacts?.length ?? null} recent={live.recent} event={live.current} running={live.running} go={go} onAgent={(id) => setOpen({ type: 'agent', id, convo: null })} />}
+        {board && home && <Home board={board} recent={live.recent} event={live.current} running={live.running} go={go} onAgent={(id) => setOpen({ type: 'agent', id, convo: null })} />}
         {board && !home && (
           <Floor
             board={board} artifacts={artifacts} artifactsError={artifactsError} feed={live.feed} current={live.current} running={live.running}
@@ -205,7 +209,7 @@ export function App() {
       </div>
       {board && error && <p class="err" role="alert" style={{ position: 'fixed', left: 90, bottom: 16, zIndex: 45, maxWidth: 420 }}>Paperclip: {error}</p>}
       <ChiefBubble board={board} onSent={(id) => { void loadBoard(); const c = board && chiefOf(board); if (c) setOpen({ type: 'agent', id: c.id, convo: id }); }} />
-      {board && open?.type === 'card' && <CardDialog card={open.card} board={board} onClose={() => setOpen(null)} onChanged={() => void loadBoard()} />}
+      {board && open?.type === 'card' && <CardDialog card={board.cards.find((c) => c.id === open.card.id) ?? open.card} board={board} onClose={() => setOpen(null)} onChanged={() => void loadBoard()} />}
       {board && agent && open?.type === 'agent' && (
         <AgentDialog
           key={`${agent.id}:${open.convo ?? ''}`} agent={agent} board={board} initial={open.convo} onClose={() => setOpen(null)} onChanged={loadBoard} onPin={pin}

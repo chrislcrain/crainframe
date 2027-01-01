@@ -33,6 +33,8 @@ export interface Task {
   projectId: string | null;
   parentId: string | null;
   description: string;
+  /** The description as a person reads it: without the lines that are there for agents and code (`humanText`). */
+  summary: string;
   sections: Sections;
   /** Deadline as "YYYY-MM-DD" or "YYYY-MM-DDTHH:MM" (no zone; render local),
    *  parsed from the Deadline line. null when none or unparseable. */
@@ -40,6 +42,9 @@ export interface Task {
   /** Recurring housekeeping tickets (Paperclip routine runs, and titles the profile ignores); hidden by default. */
   routine: boolean;
   labels: string[];
+  /** What the ticket's `action.<name>` labels declare: each action by name,
+   *  with the state it is in ("proposed", "sent", ...). */
+  actions: Record<string, string>;
   /** Paperclip's originKind (manual, routine_execution, ...). */
   origin: string | null;
   /** Set on message tickets (a profile with `messages`). */
@@ -135,7 +140,22 @@ export interface DocumentBody {
 /** How agents link an issue document: `/<slug>/issues/<IDENT>#document-<key>`. */
 export const DOCUMENT_LINK_RE = /\/issues\/([A-Z][A-Z0-9]*-\d+)#document-([A-Za-z0-9_.-]+)$/;
 
+/** Another agent brought in on a ticket: it has a ticket of its own filed
+ *  under this one. `working` and `status` are that ticket's. */
+export interface Helper {
+  id: string;
+  identifier: string;
+  agent: Actor;
+  status: TaskStatus;
+  working: boolean;
+  createdAt: string;
+  completedAt: string | null;
+}
+
 export interface TaskDetail extends Task {
+  /** The agents the assignee has brought in, oldest first: those still at
+   *  it, and those that finished a short while ago. */
+  helpers: Helper[];
   comments: Comment[];
   interactions: Interaction[];
   documents: TaskDocument[];
@@ -342,6 +362,9 @@ export interface KindDef {
   flow: CardFlow;
   icon: 'reply' | 'needs' | 'cal' | 'doc';
   tone: string;
+  /** The label values that put a card in this kind and take it out again,
+   *  for a kind the reader may set by hand; null for one only seen on tickets. */
+  states: { open: string; closed: string } | null;
 }
 export type CardKind = string;
 
@@ -359,6 +382,8 @@ export interface AgentAppearance {
   image: string | null;
   rig: string | null;
   order: number | null;
+  /** How bringing this agent in reads, when the profile says ("researching with"); "checking with" otherwise. */
+  verb?: string;
 }
 
 export interface AgentNode {
@@ -377,6 +402,9 @@ export interface Card {
   id: string;
   identifier: string;
   kind: CardKind;
+  /** Every kind the card is, its main one first: a plan raised in a chat is
+   *  a calendar entry and a reply owed. Filters find it under each. */
+  kinds: CardKind[];
   flow: CardFlow;
   title: string;
   /** One or two lines saying what it is. */
@@ -390,6 +418,10 @@ export interface Card {
   lastActivityAt: string | null;
   channel: MessageChannel | null;
   contact: string | null;
+  /** The ticket whose thread and draft this card's reply works on, when it
+   *  is not the card's own: a reply ticket filed under it, which the card
+   *  took in rather than leave beside it as a card of its own. */
+  replyId: string | null;
   /** Identifiers of other open tickets about the same thing (same dedupe key). */
   duplicates: string[];
 }
@@ -421,6 +453,8 @@ export interface Board {
   companyName: string | null;
   /** The card kinds of this instance, in filter order. */
   kinds: KindDef[];
+  /** Calendars the person may choose between on an event proposal; empty = no choice offered by this instance. */
+  calendars: string[];
   /** The agent the say-anything bubble talks to. */
   chiefId: string | null;
   /** First name of the person using the app, when known. */
@@ -442,6 +476,9 @@ export interface Artifact {
   title: string;
   by: Actor | null;
   updatedAt: string | null;
+  /** Set when the artifact is a file an agent attached (an image, a PDF, a
+   *  sheet) and not a document; its key is then `file:<id>`. */
+  file: Attachment | null;
 }
 
 export interface LiveParty {

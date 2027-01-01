@@ -4,7 +4,8 @@ import { degraded, errorText, getLogger, metrics } from './observability.js';
 import type { RawRecord, Transport } from './paperclip.js';
 import type { Relay, RelayMessage } from './relay.js';
 import {
-  DRAFT_KEY, normalizeAttachment, normalizeComment, normalizeDraft, normalizeIssue, messageMetaOf, sentComment, sortChronological, type AgentNames,
+  closesOnSend, DRAFT_KEY, normalizeAttachment, normalizeComment, normalizeDraft, normalizeIssue, messageMetaOf, sentComment, sortChronological, type AgentNames,
+  sentLabels,
 } from './shape.js';
 
 /**
@@ -13,6 +14,11 @@ import {
  * current; this module reads those and sends through the relay. The send
  * order is the whole point: relay first, and only on success record it in
  * Paperclip (comment + done in one PATCH). A failed send writes nothing.
+ *
+ * A ticket of another kind can carry the same thread lines (a plan raised in
+ * a group chat): its thread is read and sent to the same way, but a send
+ * there only leaves the comment, because the ticket's own action is still
+ * open.
  */
 
 export class MessageError extends Error {
@@ -162,6 +168,7 @@ export function createMessages(d: MessageDeps) {
         const meta = messageMetaOf(String(raw.description ?? ''));
         if (!meta) throw new MessageError(400, 'not a message ticket');
         what.channel = meta.channel;
+        const closes = closesOnSend(normalizeIssue(raw, await d.names(), new Date()));
         if (CLOSED.has(String(raw.status))) throw new MessageError(409, `ticket is ${raw.status}; nothing sent`);
         if (meta.channel === 'gmail') throw new MessageError(400, 'email is draft-only; send it from Gmail');
         if (!d.relay) throw new MessageError(503, 'no relay configured');
@@ -186,7 +193,11 @@ export function createMessages(d: MessageDeps) {
 
         const result: SendResult = { sent: true, id: out.id };
         try {
-          await d.pc.updateIssue(String(raw.id), { status: 'done', comment: sentComment(text, kind, revision) });
+          // A ticket that declares its reply with a label has the label say it went.
+          const kvLabels = sentLabels(raw);
+          if (closes) await d.pc.updateIssue(String(raw.id), { status: 'done', comment: sentComment(text, kind, revision), ...(kvLabels ? { kvLabels } : {}) });
+          else if (kvLabels) await d.pc.updateIssue(String(raw.id), { comment: sentComment(text, kind, revision), kvLabels });
+          else await d.pc.createComment(String(raw.id), sentComment(text, kind, revision), []);
           metrics.messageSends.inc({ channel: what.channel, kind: what.kind, outcome: 'sent' });
           log.info(sent, 'message sent');
         } catch (e) {

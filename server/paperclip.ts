@@ -70,6 +70,10 @@ export interface Transport {
    *  keys left out: each row is a document plus its ticket's id, identifier,
    *  title and status. */
   listRecentDocuments(limit: number): Promise<RawRecord[]>;
+  /** Files agents attached to recent tickets (not a person's uploads), each
+   *  with its ticket's identifier and title. API only. */
+  listRecentFiles(limit: number): Promise<RawRecord[]>;
+  deleteAttachment(attachmentId: string): Promise<void>;
   /** Every company the key can see. API only. */
   listCompanies(): Promise<RawRecord[]>;
   /** The person the key belongs to ({ name, email }), when Paperclip says. API only. */
@@ -79,10 +83,12 @@ export interface Transport {
 /** Document keys that are plumbing, not something an agent made for a
  *  person: Paperclip's own and crainframe's, plus whatever the profile adds. */
 const BASE_KEYS = ['continuation-summary', 'crainframe-pins'];
-export const housekeeping = { keys: [...BASE_KEYS], prefixes: [] as string[] };
+/** Paperclip's review copy of a file an agent registered: the file itself is the artifact. */
+const BASE_PREFIXES = ['artifact-review-'];
+export const housekeeping = { keys: [...BASE_KEYS], prefixes: [...BASE_PREFIXES] };
 export function configureHousekeeping(keys: string[], prefixes: string[]): void {
   housekeeping.keys = [...new Set([...BASE_KEYS, ...keys])];
-  housekeeping.prefixes = [...new Set(prefixes)];
+  housekeeping.prefixes = [...new Set([...BASE_PREFIXES, ...prefixes])];
 }
 export const isHousekeepingKey = (key: string) => housekeeping.keys.includes(key) || housekeeping.prefixes.some((p) => key.startsWith(p));
 
@@ -139,12 +145,16 @@ export interface NewIssue {
   description: string;
   /** Omitted for a ticket no agent should pick up. */
   assigneeAgentId?: string;
+  /** The ticket this one is filed under. */
+  parentId?: string;
   status: 'todo' | 'cancelled';
 }
 
 export interface IssuePatch {
   status?: string;
   comment?: string;
+  /** Key-value labels to set; Paperclip merges them into the ticket's own. */
+  kvLabels?: Record<string, string>;
 }
 
 export type RawRecord = Record<string, unknown>;
@@ -183,6 +193,8 @@ export function createTransport(cfg: Config): Transport {
     listActivity: api.listActivity.bind(api),
     listLiveRuns: api.listLiveRuns.bind(api),
     listRecentDocuments: reads.listRecentDocuments,
+    listRecentFiles: reads.listRecentFiles,
+    deleteAttachment: api.deleteAttachment.bind(api),
     listCompanies: api.listCompanies.bind(api),
     whoami: api.whoami.bind(api),
   };
@@ -288,6 +300,15 @@ class RestTransport implements Transport {
     return this.request<RawRecord>('PUT', `/api/issues/${id}/documents/${encodeURIComponent(key)}`, { format: 'markdown', body, title });
   }
   async deleteDocument(id: string, key: string) { await this.request('DELETE', `/api/issues/${id}/documents/${encodeURIComponent(key)}`); }
+  async deleteAttachment(attachmentId: string) { await this.request('DELETE', `/api/attachments/${encodeURIComponent(attachmentId)}`); }
+  async listRecentFiles(limit: number) {
+    const issues = (await this.listIssues([])).slice(0, 40);
+    const per = await Promise.all(issues.map(async (i) =>
+      (await this.listAttachments(String(i.id)).catch(() => [])).filter((a) => a.createdByAgentId).map((a) => ({
+        ...a, issueId: i.id, identifier: i.identifier, issueTitle: i.title, issueStatus: i.status, originKind: i.originKind,
+      }))));
+    return per.flat().sort((a, b) => String((b as RawRecord).createdAt ?? '').localeCompare(String((a as RawRecord).createdAt ?? ''))).slice(0, limit) as RawRecord[];
+  }
   async listRuns(id: string) { return asArray(await this.request('GET', `/api/issues/${id}/runs`)); }
   async getRunLog(runId: string, limitBytes: number) {
     const out = await this.request<{ content?: unknown }>('GET', `/api/heartbeat-runs/${encodeURIComponent(runId)}/log?offset=0&limitBytes=${limitBytes}`);
@@ -435,6 +456,8 @@ class CliTransport implements Transport {
   async listActivity(): Promise<RawRecord[]> { throw new PaperclipError(501, 'the live view needs the REST transport (set PAPERCLIP_API_KEY)'); }
   async listLiveRuns(): Promise<RawRecord[]> { throw new PaperclipError(501, 'the live view needs the REST transport (set PAPERCLIP_API_KEY)'); }
   async listRecentDocuments(): Promise<RawRecord[]> { throw new PaperclipError(501, 'the artifact list needs the REST transport (set PAPERCLIP_API_KEY)'); }
+  async listRecentFiles(): Promise<RawRecord[]> { return []; }
+  async deleteAttachment(): Promise<void> { throw new PaperclipError(501, 'deleting a file needs the REST transport (set PAPERCLIP_API_KEY)'); }
   async listCompanies(): Promise<RawRecord[]> { return asArray(await this.run(['company', 'list'])); }
   async whoami(): Promise<RawRecord | null> { return null; }
 }

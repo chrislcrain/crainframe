@@ -22,6 +22,7 @@ export interface PgReads {
   getIssue: Transport['getIssue'];
   getDocument: Transport['getDocument'];
   listRecentDocuments: Transport['listRecentDocuments'];
+  listRecentFiles: Transport['listRecentFiles'];
   close(): Promise<void>;
 }
 
@@ -100,6 +101,16 @@ export function createPgReads(url: string, companyId: string): PgReads {
             AND l.key <> ALL($2) AND NOT (l.key LIKE ANY($3))
           ORDER BY d.updated_at DESC LIMIT $4`,
         [companyId, housekeeping.keys, housekeeping.prefixes.map((p) => `${p}%`), limit]
+      ),
+    // Files agents attached, on any ticket, newest first.
+    listRecentFiles: (limit) =>
+      rows(
+        `SELECT a.id, a.issue_comment_id, a.created_at, s.content_type, s.byte_size::int AS byte_size, s.original_filename, s.created_by_agent_id,
+                i.id AS issue_id, i.identifier, i.title AS issue_title, i.status AS issue_status, i.origin_kind
+           FROM issue_attachments a JOIN assets s ON s.id = a.asset_id JOIN issues i ON i.id = a.issue_id
+          WHERE a.company_id = $1 AND i.hidden_at IS NULL AND s.created_by_agent_id IS NOT NULL
+          ORDER BY a.created_at DESC LIMIT $2`,
+        [companyId, limit]
       ),
     close: () => pool.end(),
   };

@@ -1,0 +1,13 @@
+import { loadConfig, resolveCompany } from '../server/config.ts';
+import { createTransport, configureHousekeeping } from '../server/paperclip.ts';
+configureHousekeeping(['reply-draft','cc-squared-display'],['brief-']);
+import { normalizeArtifact } from '../server/shape.ts';
+const base = loadConfig();
+const cfg = await resolveCompany(base, createTransport({ ...base, pgUrl: null }));
+const pc = createTransport(cfg);
+const docs = await pc.listRecentDocuments(60);
+console.log('docs', docs.length, docs[0] ? Object.keys(docs[0]).join(',') : '');
+console.log('kept', docs.filter((d) => normalizeArtifact(d, {}) !== null).length, docs.slice(0, 4).map((d: any) => [d.key, d.updatedAt, typeof d.updatedAt]));
+const files = await pc.listRecentFiles(60);
+console.log('files', files.length, files.slice(0, 5).map((f: any) => [f.originalFilename, f.contentType]));
+process.exit(0);
