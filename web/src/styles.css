@@ -94,7 +94,7 @@ h1,h2,h3,p{margin:0}
 .err{margin-top:12px;padding:10px 12px;border-radius:12px;border:1px solid #ff6b6b40;background:#ff6b6b12;color:#ffc9c9;font-size:13px;line-height:1.5}
 .ok{color:#3fbf7f;font-size:12.5px}
 .muted{color:#929aaa;font-size:13px;line-height:1.55}
-.btn:disabled,.sec:disabled,.arrow:disabled{opacity:.45;cursor:not-allowed;filter:none}
+.btn:disabled,.sec:disabled,.arrow:disabled,.arrow[aria-disabled=true]{opacity:.45;cursor:not-allowed;filter:none}
 .btn{cursor:pointer}a.btn,a.sec{text-decoration:none}a.btn:hover{color:#0b1016}
 .banner{margin:0 4px 18px;padding:10px 14px;border-radius:12px;border:1px solid #f0a93b55;background:#f0a93b14;color:#ffd9a0;font-size:12.5px}
 .row{flex:1;min-width:0;width:auto}
@@ -375,3 +375,6 @@ html.locked,html.locked body{overflow:hidden}
 @keyframes guest-in{from{opacity:0;transform:scale(.9)}}
 @media (prefers-reduced-motion:reduce){.guest{animation:none}}
 .fd .event.editing select.fld.fld.fld{min-height:42px;padding-right:34px;color-scheme:dark;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,#929aaa 50%),linear-gradient(135deg,#929aaa 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%;background-size:5px 5px;background-repeat:no-repeat;cursor:pointer}
+
+/* the bubble: the clip leads, so the text starts closer to it */
+.say .clip~.area,.say .clip~* .area,.say .clip~textarea{padding-left:4px}

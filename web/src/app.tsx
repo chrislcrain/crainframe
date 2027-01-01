@@ -108,14 +108,15 @@ function ChiefBubble({ board, onSent }: { board: Board | null; onSent: (id: stri
         <div class="cos-panel" role="group" aria-label={name}>
           <p style={{ margin: '0 4px 12px', fontSize: 13, color: '#b3b9c6' }}><b style={{ color: '#e8eaf0', fontWeight: 600 }}>{name}</b> · say anything</p>
           <div class="say">
+            {/* The clip sits on the far side from Send: a touch that lands beside Send must never open the file picker. */}
+            <label class="clip"><input type="file" multiple aria-label="Attach files" onChange={(e) => { const el = e.currentTarget; setFiles([...files, ...Array.from(el.files ?? [])]); el.value = ''; }} /><Icon name="clip" size={20} /></label>
             <MentionBox
               agents={board?.agents ?? []} skip={chief?.id}
               aria-label={`Say anything to ${name}`} rows={3} value={text} placeholder={`Say anything to ${name}. @ tags another agent.`}
               onInput={type}
               onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void send(); } }}
             />
-            <label class="clip"><input type="file" multiple aria-label="Attach files" onChange={(e) => { const el = e.currentTarget; setFiles([...files, ...Array.from(el.files ?? [])]); el.value = ''; }} /><Icon name="clip" size={20} /></label>
-            <button class="arrow" aria-label={`Send to ${name}`} disabled={busy || !chief || board?.readOnly || (!text.trim() && !files.length)} onClick={() => void send()}><Icon name="up" size={20} style={{ strokeWidth: 2.4 }} /></button>
+            <button class="arrow" aria-label={`Send to ${name}`} aria-disabled={busy || !chief || board?.readOnly || (!text.trim() && !files.length)} onClick={() => { if (!board?.readOnly) void send(); }}><Icon name="up" size={20} style={{ strokeWidth: 2.4 }} /></button>
           </div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center', marginTop: 10 }}>
             {files.map((f, i) => <span class="fc" key={`${f.name}${i}`}>{f.name}<button aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, j) => j !== i))}>×</button></span>)}
