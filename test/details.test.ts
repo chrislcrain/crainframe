@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { emailsIn, guestOf, guestsOf, acceptWithChanges, clockLabel, consultLine, dayLabel, eventChanges, eventEditOf, linksIn, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState } from '../web/src/logic';
+import { emailsIn, guestOf, guestsOf, acceptWithChanges, clockLabel, consultLine, dayLabel, eventChanges, eventEditOf, linksIn, friendlyDates, friendlySummary, detailRows, detailValue, eventSheet, helperLine, replyState, writtenSince } from '../web/src/logic';
 import { configureShape, helpersOf, humanText, pendingAsk, shapeRules } from '../server/shape';
 
 const MD = [
@@ -230,5 +230,23 @@ describe('links typed into a field', () => {
       { url: 'https://example.com/j/123?pwd=abc', host: 'example.com' }, { url: 'https://www.example.org/d', host: 'example.org' },
     ]);
     expect(linksIn('no links here')).toEqual([]);
+  });
+});
+
+describe('whether you wrote since a suggestion', () => {
+  const recent = [
+    { fromMe: false, ts: '2030-01-01T14:00:00Z', text: 'Coming?' },
+    { fromMe: true, ts: '2030-01-01T15:00:00Z', text: 'What time' },
+    { fromMe: true, ts: '2030-01-01T18:00:00Z', text: 'joined', event: true },
+  ];
+  it('counts a message of yours after the moment', () => {
+    expect(writtenSince(recent, '2030-01-01T14:30:00Z')).toBe(true);
+  });
+  it('does not count one older than a newer suggestion, nor an event', () => {
+    expect(writtenSince(recent, '2030-01-01T17:00:00Z')).toBe(false);
+  });
+  it('is false with no thread or no moment', () => {
+    expect(writtenSince(null, '2030-01-01T14:30:00Z')).toBe(false);
+    expect(writtenSince(recent, null)).toBe(false);
   });
 });

@@ -4,7 +4,7 @@ import type {
 } from '../../shared/types';
 import * as api from './api';
 import { kindLabel, kindOf } from './floor';
-import { acceptWithChanges, ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, emailsIn, eventChanges, type EventEdit, eventEditOf, eventSheet, type Guest, guestOf, guestsOf, guestText, linksIn, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel } from './logic';
+import { acceptWithChanges, ago, cardWhen, CHANNEL, clockLabel, dayLabel, detailRows, type DetailRow, type DetailValue, emailsIn, eventChanges, type EventEdit, eventEditOf, eventSheet, type Guest, guestOf, guestsOf, guestText, linksIn, consultLine, fileKind, friendlySummary, helperLine, icsFor, replyState, sizeLabel, writtenSince } from './logic';
 import { Area, Bubble, Chip, CloseX, Dialog, Err, Files, Icon, Markdown, MentionBox, Robot, Smooth } from './ui';
 
 /** Run one write: a busy flag, the error on screen if it fails, and a line
@@ -628,6 +628,16 @@ const stepsOf = (md: string | undefined) => (md ?? '').split(/\r?\n/).map((l) =>
 
 function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const { data: t, error: loadError, reload } = useLoad<TaskDetail>(() => api.getTask(card.id), card.id, 8000);
+  // The ticket is read more often than the board. When what it declares
+  // itself to be changes while the card is open, the board is read at once,
+  // so the card changes in front of you and not on the next opening.
+  const declared = t ? JSON.stringify(t.actions) : null;
+  const seen = useRef<string | null>(null);
+  useEffect(() => {
+    if (declared === null) return;
+    if (seen.current !== null && seen.current !== declared) onChanged();
+    seen.current = declared;
+  }, [declared]);
   const [note, setNote] = useState('');
   const [files, setFiles] = useState<File[]>([]);
   const [confirm, setConfirm] = useState(false);
@@ -641,19 +651,22 @@ function TaskBody({ card, board, onClose, onChanged }: CardProps) {
   const chat = card.channel !== null;
   /** The card gained its thread while it was open: the new tab grows in
    *  and calls attention to itself, rather than being there from the start. */
-  const hadChat = useRef(chat);
-  const grew = chat && !hadChat.current;
+  const without = useRef(!chat);
+  if (!chat) without.current = true;
+  const grew = chat && without.current;
   // The reply part can be taken away while its tab is open.
   useEffect(() => { if (!chat) setTab((x) => (x === 'reply' ? 'main' : x)); }, [chat]);
   /** The thread is the card's own, or that of a reply ticket the card took in. */
+  // The key says whether there is a thread at all: a card that gains one
+  // while it is open starts reading it then, not on the next opening.
   const replyTicket = card.replyId ?? card.id;
-  const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(replyTicket) : Promise.resolve(null)), `chat:${replyTicket}`, chat ? 8000 : 0);
+  const { data: m, reload: reloadChat } = useLoad<MessageDetail | null>(() => (chat ? api.getMessage(replyTicket) : Promise.resolve(null)), `chat:${chat ? replyTicket : 'none'}`, chat ? 8000 : 0);
   const [typed, setReply] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const who = card.contact ?? 'them', channel = CHANNEL[card.channel ?? ''] ?? 'Message';
   const draft = m?.draft && !m.draft.noReply ? m.draft : null;
   /** You wrote in the thread after this came up: nothing more is suggested. */
-  const replied = m?.recent?.some((r) => !r.event && r.fromMe && r.ts > card.createdAt) ?? false;
+  const replied = writtenSince(m?.recent, draft?.updatedAt ?? card.createdAt);
   const sendText = async (text: string) => {
     const usingDraft = draft !== null && text === draft.text;
     const r = await api.sendMessage(replyTicket, { kind: usingDraft ? 'draft' : 'own', text, draftRevision: usingDraft ? draft.revision : undefined });

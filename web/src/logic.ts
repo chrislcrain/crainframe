@@ -472,3 +472,12 @@ export function friendlyDates(text: string, now = new Date(), locale?: string): 
 /** A ticket's summary, ready to draw: dates as a person says them, and each "Label: value" line with its label set off. */
 export const friendlySummary = (text: string, now = new Date(), locale?: string): string =>
   friendlyDates(text, now, locale).replace(/^([A-Z][A-Za-z ]{1,28}):[ \t]+(?=\S)/gm, '**$1:** ');
+
+/** Whether you wrote in a thread after a moment: after the suggested reply
+ *  was written when there is one, so a newer suggestion is still offered
+ *  when your last message is older than it. */
+export function writtenSince(recent: { fromMe: boolean; ts: string; event?: boolean }[] | null | undefined, since: string | null): boolean {
+  const from = since ? Date.parse(since) : NaN;
+  if (!recent || Number.isNaN(from)) return false;
+  return recent.some((r) => !r.event && r.fromMe && Date.parse(r.ts) > from);
+}
