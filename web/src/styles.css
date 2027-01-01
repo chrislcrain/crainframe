@@ -325,12 +325,15 @@ html.locked,html.locked body{overflow:hidden}
 .event.editing .event-h .fld{flex:1;min-width:0;font-size:18px;font-weight:600;letter-spacing:-.02em}
 .event.editing .fld:not(:focus):not(:hover){background:transparent;border-color:#ffffff14}
 
-/* A tab a card gained while open: it widens into the row, nudging the tabs
-   after it along, then glows a few times. */
-.tab.born{overflow:hidden;white-space:nowrap;animation:tab-in .7s cubic-bezier(.2,.8,.2,1) both,tab-pulse 1.3s ease-in-out .7s 3}
-@keyframes tab-in{from{max-width:0;padding-left:0;padding-right:0;opacity:0}to{max-width:320px;opacity:1}}
-@keyframes tab-pulse{50%{color:#fff;text-shadow:0 0 16px var(--acc);box-shadow:inset 0 -2px 0 var(--acc),inset 0 -22px 22px -16px color-mix(in srgb,var(--acc) 45%,transparent)}}
-@media (prefers-reduced-motion:reduce){.tab.born{animation:tab-pulse 1.3s ease-in-out 1}}
+/* A tab a card gained while open: it widens into the row, pushing the tabs
+   after it aside, then breathes orange for about half a minute, or until it
+   is opened, so the change is not missed. */
+.tab.born{--new:#ff9a3c;overflow:hidden;white-space:nowrap;border-radius:10px 10px 0 0;animation:tab-in .9s cubic-bezier(.16,1,.3,1) both,tab-breathe 2.5s ease-in-out .9s 12}
+.tab.born[aria-selected=true]{animation:tab-in .9s cubic-bezier(.16,1,.3,1) both}
+@keyframes tab-in{from{max-width:0;padding-left:0;padding-right:0;opacity:0;transform:translateY(6px)}60%{opacity:1}to{max-width:320px;opacity:1;transform:none}}
+@keyframes tab-breathe{0%,100%{color:color-mix(in srgb,var(--new) 55%,#b3b9c6);box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--new) 45%,transparent)}50%{color:#fff;text-shadow:0 0 16px var(--new);box-shadow:inset 0 -2px 0 var(--new),inset 0 -26px 24px -16px color-mix(in srgb,var(--new) 55%,transparent),0 0 18px -4px color-mix(in srgb,var(--new) 70%,transparent)}}
+@keyframes tab-hold{0%,97%{color:var(--new);box-shadow:inset 0 -2px 0 var(--new)}}
+@media (prefers-reduced-motion:reduce){.tab.born,.tab.born[aria-selected=true]{animation:none}.tab.born:not([aria-selected=true]){animation:tab-hold 30s linear 1}}
 /* Date and time fields keep a native width on touch browsers unless told
    otherwise: hold every field inside its cell. */
 .event.editing .event-g{grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) minmax(0,1fr)}
